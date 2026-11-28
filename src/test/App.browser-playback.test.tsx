@@ -127,7 +127,7 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
     const format = vi.spyOn(JapaneseRomanizerProvider.prototype, 'formatForDisplay')
     render(<App />); await paste('[00:00.00]青い朝が来る\n[00:01.00]明日も歌おう'); await connect()
     fireEvent.click(screen.getByText('Timing & reading settings'))
-    fireEvent.click(screen.getByRole('button', { name: 'Romanize selected language' })); await advance()
+    fireEvent.click(screen.getByRole('button', { name: 'Romanize' })); await advance()
     expect(within(active()).getByText('aoi asa ga kuru')).toBeInTheDocument()
     expect(romanize).toHaveBeenCalledTimes(2)
     const cacheSnapshot = JSON.stringify(save.mock.calls)

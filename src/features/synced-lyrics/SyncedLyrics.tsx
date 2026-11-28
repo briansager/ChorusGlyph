@@ -158,6 +158,36 @@ export function SyncedLyrics({
         {playbackClock && !view?.following && timed && <button type="button" disabled={!browserTimingAvailable} onClick={onFollowBrowserTiming}>Follow browser timing</button>}
         {external && <button type="button" onClick={onManualTiming}>Use manual timing</button>}
       </div>
+      {onRomanize && (
+        <div hidden={!lines.length} className="romanization-toolbar" role="group" aria-label="Generate readings">
+          {onRomanizationProviderChange && (
+            <label className="reading-language">
+              <span>Reading language</span>
+              <select
+                aria-label="Reading language"
+                value={romanizationProviderId}
+                onChange={(event) => onRomanizationProviderChange(event.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
+              >
+                {romanizationOptions.map((option) => (
+                  <option key={option.id} value={option.id}>{languageProviderLabel(option.id, option.displayName)}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={onRomanize}
+            disabled={isRomanizing || !lines.length}
+            aria-busy={isRomanizing}
+            aria-describedby={romanizationError ? 'romanization-error' : undefined}
+            className="primary"
+          >
+            {isRomanizing ? 'Romanizing…' : romanizationError ? 'Retry romanization' : 'Romanize'}
+          </button>
+          {Object.values(romanizedLines).some(reading => typeof reading === 'string' && reading.trim()) && <span className="helper" role="status">Readings available</span>}
+        </div>
+      )}
       <div hidden={!lines.length} className="lyrics-toolbar">
         <button
           type="button"
@@ -220,33 +250,8 @@ export function SyncedLyrics({
               <p id="offset-help" className="helper">Positive delays lyrics; negative shows them earlier. Range: −5 to +5 seconds, in 0.05-second steps.</p>
             </div>
           )}
-          {onRomanize && (
-            <div className="reading-controls">
-              {onRomanizationProviderChange && (
-                <label className="reading-language">
-                  <span>Reading language</span>
-                  <select
-                    aria-label="Reading language"
-                    value={romanizationProviderId}
-                    onChange={(event) => onRomanizationProviderChange(event.target.value)}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-                  >
-                    {romanizationOptions.map((option) => (
-                      <option key={option.id} value={option.id}>{languageProviderLabel(option.id, option.displayName)}</option>
-                    ))}
-                  </select>
-                  <span className="helper engine-details">Engine: {romanizationOptions.find((option) => option.id === romanizationProviderId)?.displayName} · {romanizationOptions.find((option) => option.id === romanizationProviderId)?.version ?? 'Version unspecified'}</span>
-                </label>
-              )}
-              <button
-                type="button"
-                onClick={onRomanize}
-                disabled={isRomanizing || !lines.length}
-                className="rounded-lg border border-blue-500/70 px-4 py-2 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
-              >
-                {isRomanizing ? 'Preparing reading…' : 'Romanize selected language'}
-              </button>
-            </div>
+          {onRomanize && onRomanizationProviderChange && (
+            <span className="helper engine-details">Engine: {romanizationOptions.find((option) => option.id === romanizationProviderId)?.displayName} · {romanizationOptions.find((option) => option.id === romanizationProviderId)?.version ?? 'Version unspecified'}</span>
           )}
         </div>
         <details className="help-disclosure"><summary>Reading and timing help</summary>
@@ -255,7 +260,7 @@ export function SyncedLyrics({
         </details>
       </details>
       {romanizationError && (
-        <p role="alert" className="mt-4 text-sm text-red-200">
+        <p id="romanization-error" role="alert" className="mt-4 text-sm text-red-200">
           {romanizationError}
         </p>
       )}

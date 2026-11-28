@@ -182,3 +182,54 @@ describe('18A reading display', () => {
     expect(screen.getByText('Local reading')).toBeInTheDocument()
   })
 })
+
+
+describe('visible romanization generation', () => {
+  const options = [
+    { id: 'japanese-kuroshiro', displayName: 'Kuroshiro + Kuromoji' },
+    { id: 'chinese-pinyin-pro', displayName: 'Pinyin Pro' },
+  ]
+  it('keeps generation and language selection outside disclosures, separate from display, and waits for an explicit click', () => {
+    const generate = vi.fn(), choose = vi.fn(), original = structuredClone(lines)
+    const { container } = render(<SyncedLyrics lines={lines} onRomanize={generate} romanizationProviderId="japanese-kuroshiro" romanizationOptions={options} onRomanizationProviderChange={choose} />)
+    const action = screen.getByRole('button', { name: 'Romanize' })
+    const language = screen.getByLabelText('Reading language')
+    expect(action).toBeVisible(); expect(action.closest('details')).toBeNull()
+    expect(language).toBeVisible(); expect(language.closest('details')).toBeNull()
+    expect(container.querySelector('.reading-settings')).not.toHaveAttribute('open')
+    expect(action.compareDocumentPosition(container.querySelector('.lyric-rows')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(generate).not.toHaveBeenCalled()
+    fireEvent.change(language, { target: { value: 'chinese-pinyin-pro' } })
+    expect(choose).toHaveBeenCalledWith('chinese-pinyin-pro'); expect(generate).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Active lyrics reading display'), { target: { value: 'raw' } })
+    expect(generate).not.toHaveBeenCalled()
+    fireEvent.click(action); expect(generate).toHaveBeenCalledTimes(1)
+    expect(lines).toEqual(original)
+  })
+  it('keeps loading, retry and existing edited readings clear without automatic generation', () => {
+    const generate = vi.fn()
+    const props = { lines, onRomanize: generate, romanizedLines: { one: 'My  local reading' }, editedLines: { one: true } }
+    const { rerender, container } = render(<SyncedLyrics {...props} isRomanizing />)
+    const busy = screen.getByRole('button', { name: 'Romanizing…' })
+    expect(busy).toBeDisabled(); expect(busy).toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(busy); expect(generate).not.toHaveBeenCalled()
+    rerender(<SyncedLyrics {...props} romanizationError="Reading generation failed. Try again." />)
+    const retry = screen.getByRole('button', { name: 'Retry romanization' })
+    expect(retry).toBeVisible(); expect(retry.closest('details')).toBeNull()
+    expect(retry).toHaveAttribute('aria-describedby', 'romanization-error')
+    expect(screen.getByRole('alert')).toHaveTextContent('Reading generation failed')
+    expect(container.querySelector('.active-reading')?.textContent).toBe('My  local reading')
+    expect(screen.getByText('Readings available')).toBeInTheDocument()
+    expect(generate).not.toHaveBeenCalled()
+    fireEvent.click(retry); expect(generate).toHaveBeenCalledTimes(1)
+    rerender(<SyncedLyrics {...props} />)
+    expect(screen.getByRole('button', { name: 'Romanize' })).toBeEnabled()
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+  it('keeps the empty starting point free of a disabled generation toolbar', () => {
+    render(<SyncedLyrics lines={[]} onRomanize={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Romanize' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Romanize', hidden: true })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: 'No lyrics yet' })).toBeInTheDocument()
+  })
+})

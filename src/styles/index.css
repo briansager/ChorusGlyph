@@ -294,3 +294,9 @@ label > .icon { margin-right: var(--space-2); }
 #active-lyrics:focus { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 
 .workspace-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 12px; margin-top: 12px; background: var(--surface-raised); border-inline-start: 3px solid var(--status-warning); border-radius: 8px; }
+
+/* Generation stays visible independently of display mode and advanced settings. */
+.romanization-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-block: 12px; }
+.romanization-toolbar .reading-language { flex: 1 1 200px; }
+.romanization-toolbar > button { flex: 0 0 auto; }
+.romanization-toolbar > .helper { flex-basis: 100%; margin-top: 0; }
