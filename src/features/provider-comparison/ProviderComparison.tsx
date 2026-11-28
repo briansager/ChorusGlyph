@@ -1,3 +1,4 @@
+import { displayRomanization, prepareReadableText } from '../../domain/romanization/romanization-display'
 import { Icon, type IconName } from '../../shared/ui/Icon'
 import { useRef, useState } from 'react'
 import type { RomanizationCache } from '../../domain/romanization/romanization-cache'
@@ -10,6 +11,7 @@ type ComparisonStatus = 'supported' | 'unsupported' | 'loading' | 'complete' | '
 type ComparisonResult = {
   status: ComparisonStatus
   reading?: string
+  readableText?: string
   error?: string
 }
 
@@ -56,6 +58,7 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
   const [inputText, setInputText] = useState(examples[0].text)
   const [hanLanguageHint, setHanLanguageHint] = useState<HanLanguageHint>('japanese')
   const [results, setResults] = useState<Record<string, ComparisonResult>>({})
+  const [readingDisplay, setReadingDisplay] = useState('readable')
   const [isComparing, setIsComparing] = useState(false)
   const runIdRef = useRef(0)
 
@@ -119,9 +122,11 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
       const cachedEntry = await cache.get(cacheKey)
       if (!isCurrentRun()) return
       if (cachedEntry?.originalText === text) {
+        const readableText = await prepareReadableText(provider, { text }, cachedEntry.romanizedText, cachedEntry.readableText)
+        if (!isCurrentRun()) return
         setResults((current) => ({
           ...current,
-          [provider.id]: { status: 'cached', reading: cachedEntry.romanizedText },
+          [provider.id]: { status: 'cached', reading: cachedEntry.romanizedText, readableText },
         }))
         return
       }
@@ -142,6 +147,7 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
           providerVersion,
           originalText: text,
           romanizedText: result.romanizedText,
+          ...(result.readableText === undefined ? {} : { readableText: result.readableText }),
           createdAt: now,
           updatedAt: now,
         })
@@ -149,7 +155,7 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
         // Comparison remains usable when IndexedDB is unavailable.
       }
       if (!isCurrentRun()) return
-      setResults((current) => ({ ...current, [provider.id]: { status: 'complete', reading: result.romanizedText } }))
+      setResults((current) => ({ ...current, [provider.id]: { status: 'complete', reading: result.romanizedText, readableText: result.readableText } }))
     } catch (error) {
       if (!isCurrentRun()) return
       setResults((current) => ({
@@ -195,11 +201,11 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
   return (
     <section id="comparison" className="rounded-2xl border border-blue-800/60 bg-slate-950/70 p-5 sm:p-7" aria-label="Provider comparison">
       <div>
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-blue-400">Provider comparison</p>
         <h2 className="mt-1 text-2xl font-semibold text-white">Compare readings</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-400">
-          Use self-written test lines to compare available romanizers. Unsupported lines are never sent to Azure.
-        </p>
+        <details className="help-disclosure"><summary>Comparison help</summary>
+          <p className="helper">Compare local and available online readings. Online processing runs only when you choose Compare or Retry.</p>
+          <p className="helper">Readable uses verified boundaries where available; uncertain readings stay unchanged.</p>
+        </details>
       </div>
 
       <div className="mt-5 space-y-3">
@@ -288,6 +294,11 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
       </p>
 
       <p role="status" className="sr-only">{isComparing ? 'Generating available readings.' : Object.keys(results).length ? 'Comparison updated.' : ''}</p>
+      <div className="reading-display-controls">
+        <label>Reading display <select aria-label="Comparison reading display" value={readingDisplay} onChange={event => setReadingDisplay(event.target.value)}>
+          <option value="readable">Readable</option><option value="raw">Raw provider output</option>
+        </select></label>
+      </div>
       <div className="provider-results">
         {providers.filter((provider) => getInitialStatus(provider) !== 'unsupported').map((provider) => {
           const result = results[provider.id]
@@ -302,7 +313,7 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
                 <span className={`status-chip status-${status}`}><Icon name={statusIcon(status)} />{status === 'complete' && !result?.reading?.trim() ? 'Completed without a reading' : statusLabel(status)}</span>
               </div>
               {status === 'unsupported' && <p className="helper">This provider returned no supported reading for this text.</p>}
-              {(status === 'complete' || status === 'cached') && <p className="reading-output">{result?.reading?.trim() ? result.reading : 'No reading returned'}</p>}
+              {(status === 'complete' || status === 'cached') && <p className="reading-output">{result?.reading?.trim() ? readingDisplay === 'raw' ? result.reading : displayRomanization(result.reading, result.readableText) : 'No reading returned'}</p>}
               {status === 'cached' && <p className="helper">Loaded from this device’s cache.</p>}
               {result?.error && <p role="alert" className="status-error"><Icon name="error" />{result.error}</p>}
               {result?.status === 'error' && (

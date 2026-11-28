@@ -6,6 +6,7 @@ import type { LyricSuggestionState } from './lyric-suggestion-state'
 
 type Props = {
   state: LyricSuggestionState
+  emptyMessage?: string
   companionStatus: CompanionStatus
   onSelect: (candidateId: string) => void
   onEdit: (candidateId: string, fields: LyricCandidateSearchFields) => void
@@ -47,6 +48,7 @@ function CandidateCard({ candidate, state, onSelect, onEdit, onImportSearch, onD
       </div>
       <p className="mt-3 text-sm text-slate-400">Source: {isDemo ? 'Demo metadata · Simulated Windows companion' : candidate.sourceName}{candidate.sourceIdentifier && !isDemo ? ` · ${candidate.sourceIdentifier}` : ''}</p>
       {candidate.id.startsWith('companion:') && candidate.matchScore !== undefined && <p className="helper">{isDemo ? 'Demo confidence data' : 'Metadata completeness'}: {Math.round(candidate.matchScore * 100)}%. At suggestion time, title and artist present score 100%; title alone scores 65%. This is not a verified lyric match.</p>}
+      {candidate.id.startsWith('browser:') && candidate.matchingReasons.map((reason) => <p key={reason} className="helper">{reason}</p>)}
       <p className="helper">Active lyrics remain unchanged.</p>
       {isEditing && (
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -65,7 +67,7 @@ function CandidateCard({ candidate, state, onSelect, onEdit, onImportSearch, onD
   )
 }
 
-export function LyricSuggestions({ state, companionStatus, onSelect, onEdit, onDismiss, onImportSearch }: Props) {
+export function LyricSuggestions({ state, companionStatus, emptyMessage, onSelect, onEdit, onDismiss, onImportSearch }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const dismiss = () => { onDismiss(); headingRef.current?.focus() }
   const candidates = state.candidates.slice(0, 3)
@@ -76,7 +78,7 @@ export function LyricSuggestions({ state, companionStatus, onSelect, onEdit, onD
       <p className="mt-2 text-sm leading-6 text-slate-400">Suggestions contain song details only. They do not replace your active lyrics.</p>
       {state.status === 'error' && <p role="alert" className="mt-3 text-sm text-red-200">{state.error}</p>}
       {state.status === 'dismissed' && <p role="status" className="mt-3 text-sm text-slate-300">Candidate dismissed.</p>}
-      {candidates.length === 0 && state.status !== 'dismissed' && <p role="status" className="mt-3 text-sm text-slate-300">{companionMessage(companionStatus.status)}</p>}
+      {candidates.length === 0 && state.status !== 'dismissed' && <p role="status" className="mt-3 text-sm text-slate-300">{emptyMessage ?? companionMessage(companionStatus.status)}</p>}
       {candidates.length > 0 && (
         <div className="mt-4 grid gap-3" aria-label="Lyric candidates">
           {candidates.map((candidate) => <CandidateCard key={candidate.id} candidate={candidate} state={state} onSelect={onSelect} onEdit={onEdit} onImportSearch={onImportSearch} onDismiss={dismiss} />)}

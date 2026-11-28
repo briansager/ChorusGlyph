@@ -1,3 +1,5 @@
+import { BrowserPlaybackClock } from '../domain/now-playing/playback-clock'
+import { youtubePlaying } from './browser-extension-fixtures'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ManualTimer } from '../domain/now-playing/manual-timer'
@@ -139,4 +141,44 @@ describe('SyncedLyrics', () => {
     expect(screen.getByRole('button', { name: 'Start lyric preview' })).toBeInTheDocument()
   })
 
+  it('uses browser position minus the existing offset and exposes unsynchronized untimed state', () => {
+    const document = { sourceId: 'paste-text', lines }
+    const clock = new BrowserPlaybackClock(() => 0, () => 10000)
+    clock.bind(document, { status: 'song-detected', media: { ...youtubePlaying, position: 2.25 }, sample: { session: 'content', revision: 1, observedAt: 10000 } })
+    const { rerender } = render(<SyncedLyrics lines={lines} document={document} playbackClock={clock} timingOffset={0.5} />)
+    expect(screen.getByText('First original line')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByLabelText('Current timer position')).toHaveTextContent('2.25s')
+    expect(screen.getByRole('button', { name: 'Start lyric preview' })).toBeDisabled()
+    rerender(<SyncedLyrics lines={[]} document={{ sourceId: 'untimed', lines: [] }} playbackClock={clock} />)
+    expect(screen.getByText('Manual timing · Unsynchronized lyrics')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Follow browser timing' })).not.toBeInTheDocument()
+  })
+
+})
+
+
+describe('18A reading display', () => {
+  it('recovers exact raw output, retains verbatim local edits, and edits the effective reading in either mode', () => {
+    const save = vi.fn(), local = 'My  Cafe\u0301 reading!'
+    const props = { lines, romanizedLines: { one: local, two: 'asagakuru' }, providerRomanizedLines: { one: 'aoiasa', two: 'asagakuru' }, readableLines: { one: 'aoi asa', two: 'asa ga kuru' }, editedLines: { one: true }, onReadingOverrideChange: save }
+    const { container } = render(<SyncedLyrics {...props} />)
+    expect(container.querySelector('.active-reading')?.textContent).toBe(local)
+    expect(screen.getByText('asa ga kuru')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Active lyrics reading display'), { target: { value: 'raw' } })
+    expect(screen.getByText('aoiasa')).toBeInTheDocument()
+    expect(screen.getByText('asagakuru')).toBeInTheDocument()
+    expect(screen.getByText('Raw provider output · local edit retained')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit reading' })[0])
+    expect(screen.getByLabelText('Edit reading for First original line')).toHaveValue(local)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.change(screen.getByLabelText('Active lyrics reading display'), { target: { value: 'readable' } })
+    expect(container.querySelector('.active-reading')?.textContent).toBe(local)
+    expect(save).not.toHaveBeenCalled()
+  })
+  it('never labels a restored edit without a provider result as raw provider output', () => {
+    render(<SyncedLyrics lines={lines} romanizedLines={{ one: 'Local  reading' }} editedLines={{ one: true }} />)
+    fireEvent.change(screen.getByLabelText('Active lyrics reading display'), { target: { value: 'raw' } })
+    expect(screen.getByText('Local edit · raw provider output unavailable')).toBeInTheDocument()
+    expect(screen.getByText('Local reading')).toBeInTheDocument()
+  })
 })

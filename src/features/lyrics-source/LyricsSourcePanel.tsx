@@ -1,7 +1,8 @@
 import { Icon } from '../../shared/ui/Icon'
 import { useEffect, useRef, useState } from 'react'
 import type { LyricsDocument } from '../../domain/lyrics/lyrics-types'
-import type { LyricMatchReference } from '../../domain/lyrics/lrclib-types'
+import { buildLrclibSearchPlan, normalizeSearchTitle, normalizeSearchArtist } from '../../domain/lyrics/lrclib-search-normalization'
+import type { LrclibSearch, LrclibSearchResult, LyricMatchReference } from '../../domain/lyrics/lrclib-types'
 import { LrcFileLyricsSource } from '../../domain/lyrics/lrc-file-source'
 import { LrclibClient } from '../../domain/lyrics/lrclib-client'
 import { PasteTextLyricsSource } from '../../domain/lyrics/paste-text-source'
@@ -9,6 +10,7 @@ import { LrclibResultReview } from './LrclibResultReview'
 import { reviewLyricResults, type LyricSearchReview } from './lrclib-result-review'
 
 type LyricsSourcePanelProps = {
+  onAttentionChange?: (message: string | undefined) => void
   onLoaded: (document: LyricsDocument) => void
   activeDocument?: LyricsDocument
   searchPrefill?: LyricMatchReference
@@ -20,7 +22,7 @@ const pasteSource = new PasteTextLyricsSource()
 const fileSource = new LrcFileLyricsSource()
 const defaultLrclibClient = new LrclibClient()
 
-export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, candidateSearchActive = false, onCandidateSearchCancel, lrclibClient = defaultLrclibClient }: LyricsSourcePanelProps) {
+export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument, searchPrefill, candidateSearchActive = false, onCandidateSearchCancel, lrclibClient = defaultLrclibClient }: LyricsSourcePanelProps) {
   const [pastedText, setPastedText] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | undefined>()
   const [error, setError] = useState<string>()
@@ -31,8 +33,12 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
   const [lrclibStatus, setLrclibStatus] = useState<string>()
   const [isLoading, setIsLoading] = useState(false)
   const [isLrclibLoading, setIsLrclibLoading] = useState(false)
+  const [searchAttempts, setSearchAttempts] = useState<LrclibSearch[]>([])
   const [review, setReview] = useState<LyricSearchReview>()
   const [selectedKey, setSelectedKey] = useState<string>()
+  useEffect(() => {
+    onAttentionChange?.(error ?? lrclibError ?? (selectedKey ? 'Review the selected lyrics and confirm replacement.' : undefined))
+  }, [error, lrclibError, selectedKey, onAttentionChange])
   const pasteInputRef = useRef<HTMLTextAreaElement>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -42,6 +48,7 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
   const invalidateReview = () => {
     searchRunRef.current += 1
     setIsLrclibLoading(false)
+    setSearchAttempts([])
     setReview(undefined)
     setSelectedKey(undefined)
     setLrclibError(undefined)
@@ -50,8 +57,8 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
   useEffect(() => {
     invalidateReview()
     if (searchPrefill) {
-      setLrclibTitle(searchPrefill.title ?? '')
-      setLrclibArtist(searchPrefill.artist ?? '')
+      setLrclibTitle(normalizeSearchTitle(searchPrefill.title, searchPrefill.artist))
+      setLrclibArtist(normalizeSearchArtist(searchPrefill.artist))
       setLrclibDuration(searchPrefill.duration && searchPrefill.duration > 0 ? String(searchPrefill.duration) : '')
     }
     if (candidateSearchActive) focusPreparedSearch.current = true
@@ -82,7 +89,8 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
     invalidateReview()
     const searchRun = searchRunRef.current
     const duration = lrclibDuration.trim() ? Number(lrclibDuration) : undefined
-    if (!lrclibTitle.trim()) {
+    const searchPlan = buildLrclibSearchPlan(lrclibTitle, lrclibArtist)
+    if (!searchPlan.length) {
       setLrclibError('Enter a track title before searching LRCLIB.')
       return
     }
@@ -94,8 +102,16 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
     const reference: LyricMatchReference = fromCandidate ? { ...searchPrefill, duration } : { title: lrclibTitle, artist: lrclibArtist, duration }
     setIsLrclibLoading(true)
     try {
-      const records = await lrclibClient.searchLyrics({ trackName: lrclibTitle, artistName: lrclibArtist })
-      if (searchRun !== searchRunRef.current) return
+      let records: LrclibSearchResult[] = []
+      const attempts: LrclibSearch[] = []
+      for (const query of searchPlan) {
+        if (searchRun !== searchRunRef.current) return
+        attempts.push(query)
+        setSearchAttempts([...attempts])
+        records = await lrclibClient.searchLyrics(query)
+        if (searchRun !== searchRunRef.current) return
+        if (records.length) break
+      }
       setReview(reviewLyricResults(records, reference, fromCandidate))
     } catch (caughtError) {
       if (searchRun !== searchRunRef.current) return
@@ -120,10 +136,9 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
   return (
     <section className="rounded-2xl border border-blue-800/60 bg-blue-950/30 p-5 sm:p-7" aria-label="Load local lyrics">
       <div>
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-blue-400">Local lyric sources</p>
-        <h2 className="mt-2 text-xl font-semibold text-white">Load your own timed lyrics</h2>
+        <h2 className="mt-2 text-xl font-semibold text-white">Load lyrics</h2>
         <p className="mt-2 text-sm leading-6 text-blue-100/70">
-          Paste timed LRC text or choose a local .lrc file. These two loading actions process lyrics on this device.
+          Paste timed text or open an LRC file. Both stay on this device.
         </p>
       </div>
 
@@ -139,10 +154,10 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
             value={pastedText}
             onChange={(event) => setPastedText(event.target.value)}
             placeholder="[00:00.00]Write your own timed line"
-            rows={5}
+            rows={3}
             className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 font-mono text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
           />
-          <p id="lrc-format" className="helper">Required for paste loading. Use timed LRC, for example <code>[00:04.50]Your lyric line</code>.</p>
+          <p id="lrc-format" className="helper">Include timestamps, for example <code>[00:04.50]Your lyric line</code>.</p>
           <button
             type="button"
             onClick={() => loadDocument(() => pasteSource.load({ text: pastedText }))}
@@ -179,20 +194,23 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
       </div>
 
       <div className="mt-8 border-t border-blue-800/50 pt-6">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-blue-400">External lookup</p>
-        <h2 className="mt-2 text-xl font-semibold text-white">Find synchronized lyrics with LRCLIB</h2>
+        <h2 className="mt-2 text-xl font-semibold text-white">Search LRCLIB</h2>
         <p className="mt-2 text-sm leading-6 text-blue-100/70">
-          Search LRCLIB sends title and artist from your browser to LRCLIB only when you choose Search LRCLIB. Review results and confirm before replacing active lyrics.
+          Search sends the title and artist to LRCLIB. Review and confirm before replacing your lyrics.
         </p>
         {candidateSearchActive && <p role="status" className="prepared-notice">Search prepared from suggested song. Review the details, then search LRCLIB.</p>}
+        {candidateSearchActive && searchPrefill && <p className="helper">Detected title: {searchPrefill.title || 'Unavailable'}{searchPrefill.artist ? ' · Detected artist: ' + searchPrefill.artist : ''}. Original suggestion metadata is preserved.</p>}
+        <details className="help-disclosure"><summary>Search help</summary>
+        <p id="lrclib-normalization-help" className="helper">The editable title is normalized search text. Search LRCLIB tries up to three queries, only continuing after empty results. Fallbacks may omit a Latin translation annotation or the artist constraint; musical versions stay in the title.</p>
         <p className="helper">Duration is optional and used only on this device to compare results. A prepared search compares the suggested title, artist, album and language, with your reviewed duration. Missing metadata is not guessed.</p>
+        </details>
         <div className="search-fields">
           <label className="text-sm text-slate-200">
             Track title (required)
             <input
               ref={titleInputRef}
               aria-label="LRCLIB track title"
-              aria-describedby="lrclib-error"
+              aria-describedby="lrclib-error lrclib-normalization-help"
               value={lrclibTitle}
               onChange={(event) => { invalidateReview(); setLrclibTitle(event.target.value) }}
               className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
@@ -248,6 +266,10 @@ export function LyricsSourcePanel({ onLoaded, activeDocument, searchPrefill, can
             <Icon name="cancel" />Cancel candidate search
           </button>
         )}
+        {searchAttempts.length > 0 && <div className="helper" role="status" aria-label="LRCLIB queries used">
+          <p>Search text used:</p>
+          <ol>{searchAttempts.map((query, index) => <li key={index}>{query.trackName}{query.artistName ? ' · Artist: ' + query.artistName : ' · Without artist constraint'}</li>)}</ol>
+        </div>}
         {review && <LrclibResultReview review={review} selectedKey={selectedKey} activeDocument={activeDocument} onSelect={setSelectedKey} onConfirm={confirmSelection} />}
         {(review || isLrclibLoading || lrclibError) && <div className="review-actions">
           <div className="action-row">

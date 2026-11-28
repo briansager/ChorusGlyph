@@ -1,3 +1,4 @@
+import { formatJapaneseDisplay } from './romanization-display'
 import Kuroshiro from 'kuroshiro'
 import KuromojiAnalyzer from 'kuroshiro-analyzer-kuromoji/dist/kuroshiro-analyzer-kuromoji.js'
 import type { RomanizationInput, RomanizationResult } from './romanization-types'
@@ -17,6 +18,7 @@ export class JapaneseRomanizerProvider implements RomanizerProvider {
   private readonly createConverter: () => JapaneseKuroshiroConverter
   private readonly createAnalyzer: (options: { dictPath: string }) => JapaneseKuromojiAnalyzer
   private readonly dictPath: string
+  private analyzer: JapaneseKuromojiAnalyzer | undefined
   private converter: JapaneseKuroshiroConverter | undefined
   private initialization: Promise<void> | undefined
 
@@ -48,9 +50,11 @@ export class JapaneseRomanizerProvider implements RomanizerProvider {
         romajiSystem: 'hepburn',
       })
 
+      const readableText = await this.formatForDisplay(input, romanizedText)
       return {
         originalText: input.text,
         romanizedText,
+        ...(readableText === undefined ? {} : { readableText }),
         providerId: this.id,
         status: 'complete',
         generation: 'browser',
@@ -58,6 +62,17 @@ export class JapaneseRomanizerProvider implements RomanizerProvider {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown conversion error.'
       throw new Error(`Japanese romanization failed: ${message}`)
+    }
+  }
+
+  async formatForDisplay(input: RomanizationInput, raw: string): Promise<string | undefined> {
+    try {
+      await this.ensureInitialized()
+      const tokens = await this.analyzer!.parse(input.text)
+      const spaced = await this.converter!.convert(input.text, { to: 'romaji', romajiSystem: 'hepburn', mode: 'spaced' })
+      return formatJapaneseDisplay(input.text, raw, spaced, tokens)
+    } catch {
+      return undefined
     }
   }
 
@@ -69,6 +84,7 @@ export class JapaneseRomanizerProvider implements RomanizerProvider {
       const analyzer = this.createAnalyzer({ dictPath: this.dictPath })
       await converter.init(analyzer)
       this.converter = converter
+      this.analyzer = analyzer
     })().catch((error) => {
       this.initialization = undefined
       const message = error instanceof Error ? error.message : 'Unknown initialization error.'

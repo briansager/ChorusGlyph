@@ -1,0 +1,61 @@
+# Browser now-playing extension prototype (Milestone 16A)
+
+This optional Manifest V3 extension reads metadata from supported browser tabs. It does not support Spotify desktop, VLC, games, or arbitrary Windows applications. Manual input remains the default. The Windows companion remains a separate, unchanged integration.
+
+## Build and install
+
+From the repository root, with the existing npm dependencies installed:
+
+```sh
+node extension/build.mjs
+node extension/validate.mjs --built
+```
+
+Open `chrome://extensions` or `edge://extensions`, enable Developer mode, choose **Load unpacked**, and select the absolute `extension/dist` directory in this checkout. This builds four files: manifest.json, background.js, media-content.js, and chorus-content.js. Generated files are ignored; there is no store package or publishing step.
+
+Refresh both ChorusGlyph and supported media tabs after installing or reloading the extension. Open ChorusGlyph, select **Browser extension**, then **Connect extension**. Selecting the source probes installation; Connect starts metadata polling. Disconnect or return to Manual to stop frontend polling. No localhost companion request is made.
+
+Supported frontend origins are exactly https://chorus-glyph.vercel.app, http://localhost:5173, http://127.0.0.1:5173, http://localhost:4173, and http://127.0.0.1:4173. Other Vercel preview URLs and development ports are intentionally unavailable. Adding an origin requires an explicit source/manifest/validator change, rebuilding, and reviewing its permission grant; do not broaden to all URLs.
+
+## Metadata and explicit lyric actions
+
+Supported media hosts are exactly https://www.youtube.com and https://open.spotify.com. Metadata contains title, optional artist/album, playing/paused state, optional position/duration, source site, media identity, session, revision, and observation timestamp. Full URLs, query strings, lyrics, audio, page HTML, cookies, tokens, and credentials are never sent in extension messages.
+
+Detection creates an advisory song candidate. Position and pause/play changes do not replace a candidate or its edits. Select/edit a suggestion and choose **Prepare lyric search**, then explicitly **Search LRCLIB**. Review a lyric result, **Select lyrics**, and confirm replacement through the existing loading workflow. Detection and preparation do not make LRCLIB requests. Active lyric content remains unchanged until the existing explicit lyric-loading action. Browser timing follow is a separate explicit association in the active lyric workspace. Candidate data is not persisted by this extension or source; existing explicitly approved application persistence is unchanged.
+
+## Documented DOM contracts and limitations
+
+These selectors are site-owned UI contracts, not public APIs; either site can change them. Tests use self-written deterministic fixtures, not scraped or recorded account data. Live authenticated Spotify UI and real YouTube playback must still be checked manually before claiming broad compatibility.
+
+- YouTube supports ordinary `/watch?v=` pages with an 11-character video identity. `ytd-watch-flexy[video-id]` must agree with the URL. The title is `ytd-watch-metadata h1 yt-formatted-string`; optional channel is `ytd-watch-metadata #owner ytd-channel-name a`. Playback comes from `#movie_player video.html5-main-video` with loaded metadata. Ads identified by `#movie_player.ad-showing` and ended/unready media are unavailable. Shorts, embeds, home pages, and other layouts are unsupported. A channel is labeled as a channel and may not be the performing artist. Titles are never split to invent an artist. Nonfinite/live duration is omitted.
+- Spotify Web requires `[data-testid="now-playing-widget"]`, a title from `[data-testid="context-item-info-title"]` or its `a[data-testid="context-item-link"][href*="/track/"]` fallback, and a same-origin `/track/<22-character-id>` link. Optional artist uses `context-item-info-artist` or an artist link in `context-item-info-subtitles`; optional album uses `context-item-info-album`. Playback requires `[data-testid="control-button-playpause"]` with the English accessible label Play or Pause. Unknown/localized labels are unavailable rather than guessed. Optional timing uses `playback-position` and `playback-duration` colon-formatted text. Embed pages are unsupported. No private Spotify API, hidden framework state, audio inspection, account credentials, or workaround is used.
+- Missing artist/album/timing stays missing. Unrecognized UI reports **No supported media detected**; unrelated pages report **Unsupported page** when determinable. Without broad tab access, an unrelated active tab's URL can be hidden by the browser, so the generic unsupported state does not identify the page.
+- Multiple media tabs: prefer playing over paused, then an active media tab, then the most recently observed transition to playing, then stable tab ID. There is no tab chooser in this prototype. Browser autoplay policy and site access grants still apply.
+
+## Transport, lifecycle, and privacy
+
+Isolated content scripts send only sanitized metadata to an in-memory service worker. There are no API permissions, storage, remote services, telemetry, fetch calls, or externally connectable API. Host access is limited to the listed origins; the extension CSP also disables extension-page network connections. Browser-owned tab URLs are examined only to enforce origin/identity constraints and are not forwarded or logged.
+
+The ChorusGlyph bridge accepts same-window messages only on exact app origins. It allows only probe/snapshot requests, checks version/schema/request nonce, validates worker responses, and posts only to the exact origin. The worker checks extension sender ID, top-level frame, tab, and allowed sender origin. Bounds, allowed keys, freshness (15 seconds), session/revision order, navigation generations, and retired media sessions reject stale/replayed samples. These checks keep extension metadata advisory; window.postMessage cannot authenticate against malicious JavaScript already running in the same app origin. No lyric loading or network authority is exposed through this channel.
+
+While connected the frontend requests a fresh sample every 2.5 seconds, with bounded worker samples and a 1.8-second frontend response timeout. Media events prompt debounced observations. Song changes are sampled even without DOM mutation events. Tab removal/navigation invalidates cached entries and in-flight samples; stale metadata expires. Worker restarts resample open tabs. Invalidated content scripts after extension reload fail disconnected, without logging; refresh the app and media tabs to reconnect. Installation cannot be distinguished perfectly from disabled/blocked access, so the unavailable UI explains this ambiguity.
+
+## Validation and manual follow-up
+
+Run `npm test`, `npm run build`, `node extension/build.mjs`, `node extension/validate.mjs --built`, and `git diff --check` at the repository root. No dependency or deployment configuration change is needed.
+
+Manual follow-up on both browsers: load unpacked, grant only listed site access, refresh tabs, test ordinary YouTube and logged-in Spotify Web, pause/resume, navigate tracks, close tabs, reload the extension, disconnect, and return to Manual/Windows companion. Confirm original lyrics remain until review/confirmation and no lyric-provider request occurs during detection. Check localized Spotify controls show unavailable when unrecognized. Never expand host permissions to make a failing selector appear supported.
+
+## Milestone 17B: browser timing follow
+
+Rebuild with `node extension/build.mjs`, reload the unpacked extension in Chrome/Edge, and refresh both ChorusGlyph and media tabs. The message protocol is now version 2; old content scripts must be refreshed. The manifest permissions and origins are unchanged.
+
+Manual timing remains the default. After loading/reviewing the correct timed lyrics and connecting the browser source, choose **Follow browser timing** in Active lyrics to associate that document with the current media instance. This does not search, load or change lyrics. Use **Use manual timing** to return to the existing preview controls. Confirming a lyric replacement does not silently bind the new document; follow it explicitly after reviewing correspondence to the recording.
+
+The worker forwards the original content-script session, sample revision and observation timestamp separately from response-level timing. A cached reply cannot renew sample freshness. YouTube supplies native position/rate and conservative seeking/readiness information. The frontend anchors to authoritative seconds, interpolates only when advancing/rate are known, reanchors on newer snapshots and stops projecting after five seconds of sample age. The existing timing offset is subtracted for active-line selection. Missing positions remain missing, distinct from zero; missing duration is allowed.
+
+Status in Active lyrics is Synced, Paused, Waiting for position, Timing unavailable, Stale media data or Manual timing. Song/title/session changes and disconnects detach the association and preserve the active lyrics. New media needs a new explicit association. No raw session identifiers or counters appear in the normal UI. LRCLIB's untimed results remain readable in Preview details and cannot be falsely synchronized or loaded as timed lyrics.
+
+Polling is still nominally every 2.5 seconds. Pause/seek/navigation detection can lag until the next snapshot; seeking suppresses the old highlight once observed, and the next position replaces the anchor immediately. Hidden/suspended tabs can delay updates. Browser timing is not sample-accurate, and music-video intros/edits may require an offset or another lyric version. Spotify's accessible UI exposes coarse seconds without a trustworthy rate/buffering signal: it remains sample-based with Timing unavailable while playing, rather than claiming interpolated synchronization. Paused positions can be displayed. Unrecognized UI or missing time stays unavailable. Windows companion synchronization is not implemented.
+
+A live browser test is required before release: with the rebuilt extension, load two original LRC lines, connect a normal YouTube watch page, explicitly follow timing, verify line movement and offset, pause/resume, seek forward/backward, navigate to another video, close/reload the media tab and extension, and switch back to Manual. Confirm the old document survives every metadata transition and no LRCLIB request occurs until explicit Search LRCLIB. Test pending review/confirmation and untimed previews as well. Deterministic browser-transport integration tests do not replace these real-site checks.

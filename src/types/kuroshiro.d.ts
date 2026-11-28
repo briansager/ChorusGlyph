@@ -5,6 +5,7 @@ declare module 'kuroshiro' {
   }
 
   type KuroshiroOptions = {
+    mode?: 'spaced'
     to: 'romaji'
     romajiSystem: 'hepburn'
   }

@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "ChorusGlyph Browser Now Playing Prototype",
+  "version": "0.1.0",
+  "description": "Optional, metadata-only support for YouTube watch pages and compatible Spotify Web player UI.",
+  "permissions": [],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://open.spotify.com/*",
+    "https://chorus-glyph.vercel.app/*",
+    "http://localhost:5173/*",
+    "http://127.0.0.1:5173/*",
+    "http://localhost:4173/*",
+    "http://127.0.0.1:4173/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "media-content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false,
+      "match_about_blank": false
+    },
+    {
+      "matches": [
+        "https://chorus-glyph.vercel.app/*",
+        "http://localhost:5173/*",
+        "http://127.0.0.1:5173/*",
+        "http://localhost:4173/*",
+        "http://127.0.0.1:4173/*"
+      ],
+      "js": [
+        "chorus-content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false,
+      "match_about_blank": false
+    }
+  ]
+}

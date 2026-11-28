@@ -16,6 +16,8 @@ export type RomanizationStatus = 'complete' | 'unavailable' | 'error'
 export type RomanizationResult = {
   originalText: string
   romanizedText: string
+  /** Optional display-only spacing; romanizedText remains exact provider output. */
+  readableText?: string
   providerId: string
   status: RomanizationStatus
   generation?: 'browser' | 'deterministic' | 'external'

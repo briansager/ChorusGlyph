@@ -1,3 +1,8 @@
+import { prepareReadableText } from '../domain/romanization/romanization-display'
+import { BrowserPlaybackClock } from '../domain/now-playing/playback-clock'
+import { BrowserExtensionSource, type BrowserExtensionStatus } from '../domain/now-playing/browser-extension-source'
+import { BrowserExtensionPanel, extensionStatusLabels } from '../features/now-playing/BrowserExtensionPanel'
+import { browserMediaIdentity, createBrowserExtensionCandidate } from '../domain/lyrics-candidates/browser-extension-candidate'
 import { TimedGlyph } from '../shared/ui/TimedGlyph'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { LyricsDocument } from '../domain/lyrics/lyrics-types'
@@ -36,6 +41,7 @@ const windowsCompanionSource = new WindowsCompanionSource()
 export function App() {
   const [lyricsDocument, setLyricsDocument] = useState<LyricsDocument>(sampleLyricsDocument)
   const [romanizedLines, setRomanizedLines] = useState<Record<string, string>>({})
+  const [readableLines, setReadableLines] = useState<Record<string, string>>({})
   const [providerRomanizedLines, setProviderRomanizedLines] = useState<Record<string, string>>({})
   const [editedLines, setEditedLines] = useState<Record<string, boolean>>({})
   const [cachedLines, setCachedLines] = useState<Record<string, boolean>>({})
@@ -45,6 +51,29 @@ export function App() {
   const [timingOffset, setTimingOffset] = useState(loadTimingOffset)
   const [companionStatus, setCompanionStatus] = useState<CompanionStatus>(() => windowsCompanionSource.getStatus())
   const [suggestionState, dispatchSuggestion] = useReducer(lyricSuggestionReducer, initialLyricSuggestionState)
+  const [playbackClock] = useState(() => new BrowserPlaybackClock())
+  const [, updatePlaybackBinding] = useState(0)
+  const [extensionSource] = useState(() => new BrowserExtensionSource())
+  const [extensionSelected, setExtensionSelected] = useState(false)
+  const [extensionStatus, setExtensionStatus] = useState<BrowserExtensionStatus>(() => extensionSource.getStatus())
+  const [sourceOpen, setSourceOpen] = useState(false)
+  const [sourceAttention, setSourceAttention] = useState<string>()
+  const sourceTools = useRef<HTMLDetailsElement>(null)
+  const connectionTools = useRef<HTMLDetailsElement>(null)
+  const comparisonTools = useRef<HTMLDetailsElement>(null)
+  const openTool = (tool: HTMLDetailsElement | null) => {
+    if (!tool) return
+    tool.open = true
+    if (tool === sourceTools.current) setSourceOpen(true)
+    tool.querySelector('summary')?.focus()
+  }
+  const connectionLabel = extensionSelected ? extensionStatusLabels[extensionStatus.status]
+    : companionStatus.media?.sourceApplication === 'ChorusGlyph Demo Mode' ? 'Demo · not connected'
+    : companionStatus.status === 'connecting' ? 'Connecting…'
+    : ['connected-playing', 'connected-paused', 'no-media'].includes(companionStatus.status) ? 'Windows connected'
+    : ['invalid-token', 'malformed', 'media-access-unavailable'].includes(companionStatus.status) ? 'Connection failed' : 'Not connected'
+  const extensionSelectedRef = useRef(false)
+  const lastBrowserIdentity = useRef<string | undefined>(undefined)
   const lastCompanionIdentity = useRef<string | undefined>(undefined)
 
   const updateTimingOffset = (nextOffset: number) => {
@@ -54,6 +83,7 @@ export function App() {
 
   const handleCompanionStatus = useCallback((status: CompanionStatus) => {
     setCompanionStatus(status)
+    if (extensionSelectedRef.current) return
     if (status.status === 'disabled' || status.status === 'no-media') {
       lastCompanionIdentity.current = undefined
       dispatchSuggestion({ type: 'suggest', candidates: [] })
@@ -67,6 +97,40 @@ export function App() {
     if (result.candidate) dispatchSuggestion({ type: 'suggest', candidates: [result.candidate] })
     else if (result.reason === 'missing-title') dispatchSuggestion({ type: 'error', message: 'Media was detected, but it did not include a usable title.' })
   }, [])
+
+  useEffect(() => {
+    const unsubscribe = extensionSource.subscribeStatus((status) => {
+      setExtensionStatus(status)
+      if (!extensionSelectedRef.current) return
+      playbackClock.observe(status)
+      if (status.status !== 'song-detected' || !status.media) {
+        lastBrowserIdentity.current = undefined
+        dispatchSuggestion({ type: 'suggest', candidates: [] })
+        return
+      }
+      const identity = browserMediaIdentity(status.media)
+      if (identity === lastBrowserIdentity.current) return
+      lastBrowserIdentity.current = identity
+      dispatchSuggestion({ type: 'suggest', candidates: [createBrowserExtensionCandidate(status.media)] })
+    })
+    return () => { unsubscribe(); extensionSource.stop() }
+  }, [extensionSource, playbackClock])
+
+  const chooseExtension = () => {
+    playbackClock.stop()
+    extensionSelectedRef.current = true
+    setExtensionSelected(true)
+    windowsCompanionSource.disconnect()
+    dispatchSuggestion({ type: 'suggest', candidates: [] })
+    extensionSource.start()
+  }
+  const chooseExistingSource = () => {
+    playbackClock.stop()
+    extensionSelectedRef.current = false
+    setExtensionSelected(false)
+    extensionSource.stop()
+    lastBrowserIdentity.current = undefined
+  }
 
   const restoreReadingOverrides = async (document: LyricsDocument, providerId: string) => {
     const restoredReadings: Record<string, string> = {}
@@ -101,6 +165,7 @@ export function App() {
     try {
       const nextReadings = { ...romanizedLines }
       const nextProviderReadings = { ...providerRomanizedLines }
+      const nextReadableLines = { ...readableLines }
       const nextCachedLines = { ...cachedLines }
       let convertedCount = 0
       const romanizer = romanizerRegistry.get(romanizationProviderId)
@@ -108,7 +173,7 @@ export function App() {
 
       for (const line of lyricsDocument.lines) {
         const supported = romanizer.supports({ text: line.text })
-        if (!line.text.trim() || nextReadings[line.id] || !supported) continue
+        if (!line.text.trim() || nextProviderReadings[line.id] || !supported) continue
         const providerVersion = romanizer.version ?? '1.0.0'
         const cacheKey = createRomanizationCacheKey({
           sourceId: lyricsDocument.sourceId,
@@ -127,6 +192,8 @@ export function App() {
         }
 
         if (cachedEntry?.originalText === line.text) {
+          const readable = await prepareReadableText(romanizer, { text: line.text }, cachedEntry.romanizedText, cachedEntry.readableText)
+          if (readable !== undefined) nextReadableLines[line.id] = readable
           nextProviderReadings[line.id] = cachedEntry.romanizedText
           if (!editedLines[line.id]) nextReadings[line.id] = cachedEntry.romanizedText
           nextCachedLines[line.id] = true
@@ -136,6 +203,7 @@ export function App() {
 
         const result = await romanizer.romanize({ text: line.text })
         if (result.status === 'complete') {
+          if (result.readableText !== undefined) nextReadableLines[line.id] = result.readableText
           nextProviderReadings[line.id] = result.romanizedText
           if (!editedLines[line.id]) nextReadings[line.id] = result.romanizedText
           delete nextCachedLines[line.id]
@@ -151,6 +219,7 @@ export function App() {
         providerVersion,
         originalText: line.text,
         romanizedText: result.romanizedText,
+        ...(result.readableText === undefined ? {} : { readableText: result.readableText }),
         createdAt: now,
         updatedAt: now,
             })
@@ -163,6 +232,7 @@ export function App() {
 
       setRomanizedLines(nextReadings)
       setProviderRomanizedLines(nextProviderReadings)
+      setReadableLines(nextReadableLines)
       setCachedLines(nextCachedLines)
       if (convertedCount === 0 && Object.keys(nextReadings).length === 0) {
         setRomanizationError('No lines supported by the selected romanizer were found.')
@@ -216,68 +286,101 @@ export function App() {
 
   return (
     <main className="workspace-shell">
+      <a className="skip-link" href="#active-lyrics">Skip to lyrics</a>
       <header className="app-header">
         <a className="brand" href="#workspace"><TimedGlyph /><span>ChorusGlyph</span></a>
-        <nav aria-label="Page sections"><a href="#workspace">Workspace</a><a href="#comparison">Compare readings</a></nav>
+        <nav aria-label="Page sections">
+          <button type="button" onClick={() => openTool(sourceTools.current)}>Load lyrics</button>
+          <button type="button" onClick={() => openTool(connectionTools.current)}>Tools</button>
+          <button type="button" onClick={() => openTool(comparisonTools.current)}>Compare readings</button>
+        </nav>
       </header>
-      <section className="introduction" id="workspace">
-        <h1>Lyric workspace</h1>
-        <p>Load timed lyrics, adjust their timing, and explore readings across languages.</p>
-      </section>
+      <div id="workspace"><h1 className="sr-only">Lyric workspace</h1></div>
+      {sourceAttention && !sourceOpen && <div className="workspace-notice" role="status">
+        <p>{sourceAttention}</p><button type="button" onClick={() => openTool(sourceTools.current)}>Review lyric source</button>
+      </div>}
       <div className="workspace-sections">
-        <WindowsCompanionPanel
-          source={windowsCompanionSource}
-          onStatusChange={handleCompanionStatus}
-          onUseDemoNowPlayingData={import.meta.env.DEV ? getDemoNowPlayingStatus : undefined}
-        />
-        {(suggestionState.candidates.length > 0 || suggestionState.status === 'dismissed' || suggestionState.status === 'error' || companionStatus.status !== 'disabled') && <LyricSuggestions
-          state={suggestionState}
-          companionStatus={companionStatus}
-          onSelect={(candidateId) => dispatchSuggestion({ type: 'select', candidateId })}
-          onEdit={(candidateId, fields) => dispatchSuggestion({ type: 'edit', candidateId, fields })}
-          onDismiss={() => dispatchSuggestion({ type: 'dismiss' })}
-          onImportSearch={(candidateId) => dispatchSuggestion({ type: 'request-import-search', candidateId })}
-        />}
-        <LyricsSourcePanel
-          activeDocument={lyricsDocument}
-          searchPrefill={suggestionState.preparedSearch}
-          candidateSearchActive={Boolean(suggestionState.preparedSearch)}
-          onCandidateSearchCancel={() => dispatchSuggestion({ type: 'cancel-import-search' })}
-          onLoaded={(document) => {
-            setLyricsDocument(document)
-            setRomanizedLines({})
-            setProviderRomanizedLines({})
-            setEditedLines({})
-            setCachedLines({})
-            setRomanizationError(undefined)
-            void restoreReadingOverrides(document, romanizationProviderId)
-          }}
-        />
-        <SyncedLyrics
-          document={lyricsDocument}
-          lines={lyricsDocument.lines}
-          romanizedLines={romanizedLines}
-          editedLines={editedLines}
-          cachedLines={cachedLines}
-          isRomanizing={isRomanizing}
-          romanizationError={romanizationError}
-          onRomanize={romanizeSelectedLanguage}
-          romanizationProviderId={romanizationProviderId}
-          romanizationOptions={romanizationOptions}
-          onRomanizationProviderChange={(providerId) => {
-            setRomanizationProviderId(providerId)
-            setRomanizedLines({})
-            setProviderRomanizedLines({})
-            setEditedLines({})
-            setCachedLines({})
-            setRomanizationError(undefined)
-            void restoreReadingOverrides(lyricsDocument, providerId)
-          }}
-          onReadingOverrideChange={updateReadingOverride}
-          timingOffset={timingOffset}
-          onTimingOffsetChange={updateTimingOffset}
-        />
-        <ProviderComparison providers={romanizerRegistry.providers} cache={romanizationCache} />
+        <div className="workspace-primary">
+          <SyncedLyrics
+            onOpenSources={() => openTool(sourceTools.current)}
+            connectionLabel={connectionLabel}
+            document={lyricsDocument}
+            playbackClock={extensionSelected ? playbackClock : undefined}
+            browserTimingAvailable={extensionSelected && extensionStatus.status === 'song-detected' && Boolean(extensionStatus.sample)}
+            onFollowBrowserTiming={() => { playbackClock.bind(lyricsDocument, extensionStatus); updatePlaybackBinding(value => value + 1) }}
+            onManualTiming={() => { playbackClock.stop(); updatePlaybackBinding(value => value + 1) }}
+            lines={lyricsDocument.lines}
+            romanizedLines={romanizedLines}
+            providerRomanizedLines={providerRomanizedLines}
+            readableLines={readableLines}
+            editedLines={editedLines}
+            cachedLines={cachedLines}
+            isRomanizing={isRomanizing}
+            romanizationError={romanizationError}
+            onRomanize={romanizeSelectedLanguage}
+            romanizationProviderId={romanizationProviderId}
+            romanizationOptions={romanizationOptions}
+            onRomanizationProviderChange={(providerId) => {
+              setRomanizationProviderId(providerId)
+              setRomanizedLines({})
+              setProviderRomanizedLines({})
+              setReadableLines({})
+              setEditedLines({})
+              setCachedLines({})
+              setRomanizationError(undefined)
+              void restoreReadingOverrides(lyricsDocument, providerId)
+            }}
+            onReadingOverrideChange={updateReadingOverride}
+            timingOffset={timingOffset}
+            onTimingOffsetChange={updateTimingOffset}
+          />
+        </div>
+        <aside className="workspace-tools" aria-label="Secondary tools">
+          <details ref={sourceTools} onToggle={event => setSourceOpen(event.currentTarget.open)} className="tool-disclosure" id="lyric-source-tools">
+            <summary>Lyric sources</summary>
+            <LyricsSourcePanel
+              onAttentionChange={setSourceAttention}
+              activeDocument={lyricsDocument}
+              searchPrefill={suggestionState.preparedSearch}
+              candidateSearchActive={Boolean(suggestionState.preparedSearch)}
+              onCandidateSearchCancel={() => dispatchSuggestion({ type: 'cancel-import-search' })}
+              onLoaded={(document) => {
+                playbackClock.documentChanged(document)
+                setLyricsDocument(document)
+                setRomanizedLines({})
+                setProviderRomanizedLines({})
+                setReadableLines({})
+                setEditedLines({})
+                setCachedLines({})
+                setRomanizationError(undefined)
+                void restoreReadingOverrides(document, romanizationProviderId)
+              }}
+            />
+          </details>
+          <details ref={connectionTools} className="tool-disclosure" id="connection-tools">
+            <summary>Song connection <span className="tool-status">{connectionLabel}</span></summary>
+            <WindowsCompanionPanel
+              source={windowsCompanionSource}
+              onExistingSourceSelect={chooseExistingSource}
+              browserExtension={{ selected: extensionSelected, onSelect: chooseExtension, panel: <BrowserExtensionPanel source={extensionSource} status={extensionStatus} /> }}
+              onStatusChange={handleCompanionStatus}
+              onUseDemoNowPlayingData={import.meta.env.DEV ? getDemoNowPlayingStatus : undefined}
+            />
+            {(extensionSelected || suggestionState.candidates.length > 0 || suggestionState.status === 'dismissed' || suggestionState.status === 'error' || companionStatus.status !== 'disabled') && <LyricSuggestions
+              state={suggestionState}
+              companionStatus={companionStatus}
+              emptyMessage={extensionSelected ? 'Connect the optional extension and open a supported player to receive browser song suggestions. Active lyrics remain unchanged.' : undefined}
+              onSelect={(candidateId) => dispatchSuggestion({ type: 'select', candidateId })}
+              onEdit={(candidateId, fields) => dispatchSuggestion({ type: 'edit', candidateId, fields })}
+              onDismiss={() => dispatchSuggestion({ type: 'dismiss' })}
+              onImportSearch={(candidateId) => { openTool(sourceTools.current); dispatchSuggestion({ type: 'request-import-search', candidateId }) }}
+            />}
+          </details>
+          <details ref={comparisonTools} className="tool-disclosure" id="comparison-tools">
+            <summary>Provider comparison</summary>
+            <ProviderComparison providers={romanizerRegistry.providers} cache={romanizationCache} />
+          </details>
+        </aside>
       </div>
       <footer className="app-footer">Built as an independent portfolio project by Brian Sager.</footer>
     </main>

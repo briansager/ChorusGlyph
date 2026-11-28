@@ -1,3 +1,4 @@
+import { normalizeSearchTitle } from '../../domain/lyrics/lrclib-search-normalization'
 import { normalizeMetadata } from '../../domain/lyrics-candidates/metadata-normalization'
 import { createLrclibDocument } from '../../domain/lyrics/lrclib-source'
 import type { LyricMatchReference, LrclibSearchResult } from '../../domain/lyrics/lrclib-types'
@@ -47,7 +48,7 @@ export function compareLyricResult(record: LrclibSearchResult, reference: LyricM
       score -= weight
     }
   }
-  compare('Title', normalized(reference.title), normalized(record.trackName), 3)
+  compare('Title', normalized(normalizeSearchTitle(reference.title, reference.artist)), normalized(normalizeSearchTitle(record.trackName, record.artistName)), 3)
   if (normalized(reference.title) !== normalized(record.trackName) &&
       normalizeMetadata(reference.title).base.toLowerCase() === normalizeMetadata(record.trackName).base.toLowerCase()) {
     reasons.push('The base title is similar, but version or featuring labels differ.')
@@ -83,7 +84,7 @@ export function reviewLyricResults(records: LrclibSearchResult[], reference: Lyr
   const lyricText = (value?: string | null) => value?.replace(/\r\n/g, '\n').trim() ?? ''
   records.forEach((record, index) => {
     const fingerprint = JSON.stringify([
-      normalized(record.trackName), normalized(record.artistName), normalized(record.albumName),
+      normalized(normalizeSearchTitle(record.trackName, record.artistName)), normalized(record.artistName), normalized(record.albumName),
       record.duration ?? null, languageKey(record.language), record.instrumental,
       lyricText(record.syncedLyrics), lyricText(record.plainLyrics),
     ])

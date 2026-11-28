@@ -5,5 +5,5 @@ export type NowPlayingState = {
   artist: string
   duration?: number
   playbackState: PlaybackState
-  position: number
+  position?: number
 }

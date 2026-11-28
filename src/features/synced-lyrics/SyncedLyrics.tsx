@@ -1,3 +1,5 @@
+import { displayRomanization } from '../../domain/romanization/romanization-display'
+import { hasTimedLyrics, type BrowserPlaybackClock } from '../../domain/now-playing/playback-clock'
 import type { LyricsDocument } from '../../domain/lyrics/lyrics-types'
 import { Icon } from '../../shared/ui/Icon'
 import { languageProviderLabel } from '../../shared/ui/provider-labels'
@@ -7,9 +9,17 @@ import { ManualTimer } from '../../domain/now-playing/manual-timer'
 import { clampTimingOffset, MAX_TIMING_OFFSET, MIN_TIMING_OFFSET, TIMING_OFFSET_STEP } from '../../domain/now-playing/timing-offset'
 
 type SyncedLyricsProps = {
+  onOpenSources?: () => void
+  connectionLabel?: string
   document?: LyricsDocument
+  playbackClock?: BrowserPlaybackClock
+  browserTimingAvailable?: boolean
+  onFollowBrowserTiming?: () => void
+  onManualTiming?: () => void
   lines: LyricLine[]
   timer?: ManualTimer
+  providerRomanizedLines?: Record<string, string>
+  readableLines?: Record<string, string>
   romanizedLines?: Record<string, string>
   editedLines?: Record<string, boolean>
   cachedLines?: Record<string, boolean>
@@ -38,10 +48,18 @@ function isValidOffsetEntry(value: string): boolean {
 }
 
 export function SyncedLyrics({
+  onOpenSources,
+  connectionLabel,
   document,
+  playbackClock,
+  browserTimingAvailable = false,
+  onFollowBrowserTiming,
+  onManualTiming,
   lines,
   timer,
   romanizedLines = {},
+  providerRomanizedLines = {},
+  readableLines = {},
   editedLines = {},
   cachedLines = {},
   isRomanizing = false,
@@ -60,6 +78,7 @@ export function SyncedLyrics({
   const [currentTime, setCurrentTime] = useState(() => timerRef.current?.getCurrentTime() ?? 0)
   const [playing, setPlaying] = useState(false)
   const [editingLineId, setEditingLineId] = useState<string>()
+  const [readingDisplay, setReadingDisplay] = useState('readable')
   const [draftReading, setDraftReading] = useState('')
   const [offsetDraft, setOffsetDraft] = useState(timingOffset.toFixed(2))
   useEffect(() => setOffsetDraft(timingOffset.toFixed(2)), [timingOffset])
@@ -82,7 +101,24 @@ export function SyncedLyrics({
     }
   }, [playing])
 
-  const activeLineId = getActiveLineId(lines, currentTime, timingOffset)
+  const [, redrawClock] = useState(0)
+  useEffect(() => {
+    if (!playbackClock) return
+    let frame: number
+    const update = () => { redrawClock(value => value + 1); frame = requestAnimationFrame(update) }
+    frame = requestAnimationFrame(update)
+    return () => cancelAnimationFrame(frame)
+  }, [playbackClock])
+  // Stop the separate manual preview when explicitly entering browser-follow mode.
+  if (document) playbackClock?.documentChanged(document)
+  const view = playbackClock?.getView()
+  const external = Boolean(view && view.status !== 'Manual timing')
+  useEffect(() => {
+    if (external) { timerRef.current?.pause(); setPlaying(false) }
+  }, [external])
+  const displayTime = external ? view?.position : currentTime
+  const timed = document ? hasTimedLyrics(document) : lines.length > 0 && lines.every(line => Number.isFinite(line.startTime))
+  const activeLineId = timed && displayTime !== undefined ? getActiveLineId(lines, displayTime, timingOffset) : undefined
 
   const togglePlayback = () => {
     if (timerRef.current?.isPlaying()) {
@@ -102,22 +138,132 @@ export function SyncedLyrics({
   }
 
   return (
-    <section id="active-lyrics" className="rounded-2xl border border-blue-800/60 bg-slate-950/70 p-5 sm:p-7" aria-label="Synchronized lyrics">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <section tabIndex={-1} id="active-lyrics" className="rounded-2xl border border-blue-800/60 bg-slate-950/70 p-5 sm:p-7" aria-label="Synchronized lyrics">
+      <div className="lyric-heading">
         <div>
           <h2><Icon name="lyrics" />Active lyrics</h2>
           <p className="active-title">{document?.title}{document?.artist ? ` · ${document.artist}` : ''}</p>
-          <p className="helper">Source: {({ sample: 'Sample · Original demo lyrics', 'paste-text': 'Pasted text', 'lrc-file': 'Local LRC file', lrclib: 'LRCLIB' } as Record<string, string>)[document?.sourceId ?? 'sample'] ?? document?.sourceId}</p>
-          <p className="mt-1 text-sm text-slate-400">Timed lines with optional local readings</p>
+          <p hidden={!lines.length} className="lyric-source">Source: {({ sample: 'Sample · Original demo lyrics', 'paste-text': 'Pasted text', 'lrc-file': 'Local LRC file', lrclib: 'LRCLIB' } as Record<string, string>)[document?.sourceId ?? 'sample'] ?? document?.sourceId}</p>
         </div>
-        <output className="rounded-lg bg-slate-800 px-3 py-2 font-mono text-sm text-blue-200" aria-label="Current timer position" aria-live="off" role="timer">
-          {currentTime.toFixed(2)}s
+        <output hidden={!lines.length} className="rounded-lg bg-slate-800 px-3 py-2 font-mono text-sm text-blue-200" aria-label="Current timer position" aria-live="off" role="timer">
+          {displayTime === undefined ? '—' : displayTime.toFixed(2) + 's'}
         </output>
       </div>
 
-      <div className="mt-6 space-y-2">
+      <div hidden={!lines.length} className="sync-summary" aria-label="Lyric synchronization">
+        {connectionLabel && <span className="connection-state">Media: {connectionLabel}</span>}
+        <p role="status">{timed ? view?.status ?? 'Manual timing' : 'Manual timing · Unsynchronized lyrics'}</p>
+        {view?.notice && <p>{view.notice}</p>}
+        {!timed && <p>Timing unavailable for untimed lyrics. Text remains unsynchronized.</p>}
+        {playbackClock && !view?.following && timed && <button type="button" disabled={!browserTimingAvailable} onClick={onFollowBrowserTiming}>Follow browser timing</button>}
+        {external && <button type="button" onClick={onManualTiming}>Use manual timing</button>}
+      </div>
+      <div hidden={!lines.length} className="lyrics-toolbar">
+        <button
+          type="button"
+          onClick={togglePlayback}
+          disabled={external || !timed}
+          className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-300"
+        >
+          <Icon name={playing ? 'pause' : 'play'} />{playing ? 'Pause lyric preview' : 'Start lyric preview'}
+        </button>
+        <button
+          type="button"
+          onClick={reset}
+          disabled={external || !timed}
+          className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-300"
+        >
+          <Icon name="retry" />Restart preview
+        </button>
+        <div className="reading-display-controls">
+          <label>Reading display <select aria-label="Active lyrics reading display" value={readingDisplay} onChange={event => setReadingDisplay(event.target.value)}>
+            <option value="readable">Readable</option><option value="raw">Raw provider output</option>
+          </select></label>
+        </div>
+      </div>
+      <details hidden={!lines.length} className="reading-settings">
+        <summary>Timing &amp; reading settings</summary>
+        <div className="settings-content">
+          {onTimingOffsetChange && (
+            <div className="timing-controls">
+              <label htmlFor="timing-offset" className="text-sm text-slate-300">
+                Timing offset: <span className="font-mono text-blue-200">{timingOffset >= 0 ? '+' : ''}{timingOffset.toFixed(2)}s</span>
+              </label>
+              <input
+                id="timing-offset"
+                aria-label="Timing offset"
+                type="range"
+                min={MIN_TIMING_OFFSET}
+                max={MAX_TIMING_OFFSET}
+                step={TIMING_OFFSET_STEP}
+                value={timingOffset}
+                onChange={(event) => onTimingOffsetChange(clampTimingOffset(Number(event.target.value)))}
+                className="min-w-40 flex-1 accent-blue-500"
+              />
+              <label htmlFor="timing-offset-number">Offset (seconds)
+                <input id="timing-offset-number" type="number" min={MIN_TIMING_OFFSET} max={MAX_TIMING_OFFSET} step={TIMING_OFFSET_STEP} value={offsetDraft}
+                  aria-invalid={!offsetValid} aria-describedby="offset-help"
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setOffsetDraft(value)
+                    if (isValidOffsetEntry(value)) onTimingOffsetChange(Number(value))
+                  }}
+                  onBlur={() => { if (!offsetValid) setOffsetDraft(timingOffset.toFixed(2)) }} />
+              </label>
+              <button
+                type="button"
+                onClick={() => { setOffsetDraft('0.00'); onTimingOffsetChange(0) }}
+                className="text-xs font-semibold text-blue-300 hover:text-blue-200"
+              >
+                Reset offset
+              </button>
+              <p id="offset-help" className="helper">Positive delays lyrics; negative shows them earlier. Range: −5 to +5 seconds, in 0.05-second steps.</p>
+            </div>
+          )}
+          {onRomanize && (
+            <div className="reading-controls">
+              {onRomanizationProviderChange && (
+                <label className="reading-language">
+                  <span>Reading language</span>
+                  <select
+                    aria-label="Reading language"
+                    value={romanizationProviderId}
+                    onChange={(event) => onRomanizationProviderChange(event.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
+                  >
+                    {romanizationOptions.map((option) => (
+                      <option key={option.id} value={option.id}>{languageProviderLabel(option.id, option.displayName)}</option>
+                    ))}
+                  </select>
+                  <span className="helper engine-details">Engine: {romanizationOptions.find((option) => option.id === romanizationProviderId)?.displayName} · {romanizationOptions.find((option) => option.id === romanizationProviderId)?.version ?? 'Version unspecified'}</span>
+                </label>
+              )}
+              <button
+                type="button"
+                onClick={onRomanize}
+                disabled={isRomanizing || !lines.length}
+                className="rounded-lg border border-blue-500/70 px-4 py-2 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
+              >
+                {isRomanizing ? 'Preparing reading…' : 'Romanize selected language'}
+              </button>
+            </div>
+          )}
+        </div>
+        <details className="help-disclosure"><summary>Reading and timing help</summary>
+          <p className="helper">Readable uses verified boundaries where available; uncertain readings stay unchanged. Local edits remain verbatim in Readable. Raw provider output shows the retained provider reading when available; otherwise the local edit remains shown.</p>
+          <p className="helper">Follow browser timing links these lyrics to the detected media. It does not load or search for lyrics.</p>
+        </details>
+      </details>
+      {romanizationError && (
+        <p role="alert" className="mt-4 text-sm text-red-200">
+          {romanizationError}
+        </p>
+      )}
+      <div className="lyric-rows">
         {lines.map((line) => {
           const isActive = line.id === activeLineId
+          const raw = providerRomanizedLines[line.id] ?? (editedLines[line.id] ? undefined : romanizedLines[line.id])
+          const reading = readingDisplay === 'raw' ? raw ?? romanizedLines[line.id] : editedLines[line.id] ? romanizedLines[line.id] : displayRomanization(raw, readableLines[line.id])
           return (
             <div key={line.id}>
               <p
@@ -126,6 +272,7 @@ export function SyncedLyrics({
                   ? 'bg-blue-600/30 font-semibold text-blue-100 ring-1 ring-blue-400/60'
                   : 'text-slate-400'
                 }`}
+                aria-current={isActive ? 'true' : undefined}
                 data-active={isActive}
               >
                 {line.text}
@@ -172,9 +319,9 @@ export function SyncedLyrics({
                     </div>
                   ) : (
                     <>
-                      <p className="text-sm italic text-blue-300/80 sm:text-base">{romanizedLines[line.id]}</p>
+                      <p className="active-reading text-sm italic text-blue-300/80 sm:text-base">{reading}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                        {editedLines[line.id] && <span>Edited locally</span>}
+                        {editedLines[line.id] && <span>{readingDisplay === 'raw' ? raw === undefined ? 'Local edit · raw provider output unavailable' : 'Raw provider output · local edit retained' : 'Edited locally'}</span>}
                         {cachedLines[line.id] && !editedLines[line.id] && <span>Cached locally</span>}
                         {onReadingOverrideChange && (
                           <button
@@ -198,91 +345,12 @@ export function SyncedLyrics({
         })}
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={togglePlayback}
-          className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-300"
-        >
-          <Icon name={playing ? 'pause' : 'play'} />{playing ? 'Pause lyric preview' : 'Start lyric preview'}
-        </button>
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-300"
-        >
-          <Icon name="retry" />Restart preview
-        </button>
-        {onTimingOffsetChange && (
-          <div className="timing-controls">
-            <label htmlFor="timing-offset" className="text-sm text-slate-300">
-              Timing offset: <span className="font-mono text-blue-200">{timingOffset >= 0 ? '+' : ''}{timingOffset.toFixed(2)}s</span>
-            </label>
-            <input
-              id="timing-offset"
-              aria-label="Timing offset"
-              type="range"
-              min={MIN_TIMING_OFFSET}
-              max={MAX_TIMING_OFFSET}
-              step={TIMING_OFFSET_STEP}
-              value={timingOffset}
-              onChange={(event) => onTimingOffsetChange(clampTimingOffset(Number(event.target.value)))}
-              className="min-w-40 flex-1 accent-blue-500"
-            />
-            <label htmlFor="timing-offset-number">Offset (seconds)
-              <input id="timing-offset-number" type="number" min={MIN_TIMING_OFFSET} max={MAX_TIMING_OFFSET} step={TIMING_OFFSET_STEP} value={offsetDraft}
-                aria-invalid={!offsetValid} aria-describedby="offset-help"
-                onChange={(event) => {
-                  const value = event.target.value
-                  setOffsetDraft(value)
-                  if (isValidOffsetEntry(value)) onTimingOffsetChange(Number(value))
-                }}
-                onBlur={() => { if (!offsetValid) setOffsetDraft(timingOffset.toFixed(2)) }} />
-            </label>
-            <button
-              type="button"
-              onClick={() => { setOffsetDraft('0.00'); onTimingOffsetChange(0) }}
-              className="text-xs font-semibold text-blue-300 hover:text-blue-200"
-            >
-              Reset offset
-            </button>
-            <p id="offset-help" className="helper">Positive offsets delay lyrics; negative offsets show them earlier. Use −5 to +5 seconds in steps of 0.05. Invalid entries leave timing unchanged until corrected; leaving the field restores the applied value.</p>
-          </div>
-        )}
-        {onRomanize && (
-          <div className="reading-controls">
-            {onRomanizationProviderChange && (
-              <label className="reading-language">
-                <span>Reading language</span>
-                <select
-                  aria-label="Reading language"
-                  value={romanizationProviderId}
-                  onChange={(event) => onRomanizationProviderChange(event.target.value)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-                >
-                  {romanizationOptions.map((option) => (
-                    <option key={option.id} value={option.id}>{languageProviderLabel(option.id, option.displayName)}</option>
-                  ))}
-                </select>
-                <span className="helper engine-details">Engine: {romanizationOptions.find((option) => option.id === romanizationProviderId)?.displayName} · {romanizationOptions.find((option) => option.id === romanizationProviderId)?.version ?? 'Version unspecified'}</span>
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={onRomanize}
-              disabled={isRomanizing}
-              className="rounded-lg border border-blue-500/70 px-4 py-2 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
-            >
-              {isRomanizing ? 'Preparing reading…' : 'Romanize selected language'}
-            </button>
-          </div>
-        )}
-      </div>
-      {romanizationError && (
-        <p role="alert" className="mt-4 text-sm text-red-200">
-          {romanizationError}
-        </p>
-      )}
+      {!lines.length && <div className="empty-lyrics">
+        <h3>No lyrics yet</h3>
+        <p>Paste timed lyrics, open a local LRC file, or search LRCLIB.</p>
+        {onOpenSources && <button type="button" className="primary" onClick={onOpenSources}>Load lyrics</button>}
+      </div>}
+
     </section>
   )
 }

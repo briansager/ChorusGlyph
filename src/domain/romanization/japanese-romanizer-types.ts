@@ -1,4 +1,5 @@
 export type JapaneseConverterOptions = {
+  mode?: 'spaced'
   to: 'romaji'
   romajiSystem: 'hepburn'
 }

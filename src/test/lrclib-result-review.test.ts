@@ -52,4 +52,23 @@ describe('LRCLIB result metadata review', () => {
     const review = reviewLyricResults([{ ...record, syncedLyrics: null, plainLyrics: 'My line' }, { ...record, syncedLyrics: 'invalid timing' }], {}, false)
     expect(review.results.every((r) => !r.document && r.unavailableReason)).toBe(true)
   })
+  it('matches upload-decorated titles and groups identical content while keeping musical versions separate', () => {
+    const clean = { ...record, trackName: 'Shelter' }
+    const review = reviewLyricResults([
+      clean, { ...clean, id: 2, trackName: 'Shelter (Official Video)' },
+      ...['Live', 'Remix', 'Acoustic', 'Instrumental', 'Karaoke', 'Radio Edit', 'Extended Mix', 'Anime OST Version'].map(version => ({ ...clean, trackName: 'Shelter (' + version + ')' })),
+    ], { title: 'Shelter (Official Video) (Short Film with A-1 Pictures & Crunchyroll)' }, true)
+    expect(review.results).toHaveLength(9)
+    expect(review.duplicateCount).toBe(1)
+    expect(review.results[0].duplicateCount).toBe(2)
+    expect(review.results[0].match.reasons).toContain('Title matches after normalization.')
+    expect(review.results[0].record.trackName).toBe('Shelter')
+  })
+  it('uses duration for ranking without discarding otherwise matching lyrics', () => {
+    const review = reviewLyricResults([{ ...record, duration: 300 }, { ...record, duration: 120 }], reference, true)
+    expect(review.results).toHaveLength(2)
+    expect(review.results[0].record.duration).toBe(120)
+    expect(review.results[1].document).toBeDefined()
+  })
+
 })

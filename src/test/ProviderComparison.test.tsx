@@ -385,3 +385,46 @@ describe('ProviderComparison', () => {
   })
 
 })
+
+
+describe('18A comparison display', () => {
+  it('keeps exact cache strings and toggles locally without generation, formatting, storage or network', async () => {
+    const raw = 'aoiasagakuru', readable = 'aoi asa ga kuru', cache = new MemoryCache()
+    const engine = provider('japanese-kuroshiro', 'Local Japanese', '青い朝が来る', raw)
+    engine.romanize = vi.fn(async ({ text }) => ({ originalText: text, romanizedText: raw, readableText: readable, providerId: engine.id, status: 'complete' as const }))
+    engine.formatForDisplay = vi.fn()
+    const save = vi.spyOn(cache, 'set'), fetchSpy = vi.spyOn(globalThis, 'fetch')
+    render(<ProviderComparison providers={[engine]} cache={cache} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Compare providers' }))
+    await screen.findByText(readable)
+    const entry = save.mock.calls[0][1], snapshot = JSON.stringify(entry)
+    expect(entry.romanizedText).toBe(raw)
+    fireEvent.change(screen.getByLabelText('Comparison reading display'), { target: { value: 'raw' } })
+    expect(screen.getByText(raw)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Comparison reading display'), { target: { value: 'readable' } })
+    expect(screen.getByText(readable)).toBeInTheDocument()
+    expect(engine.romanize).toHaveBeenCalledTimes(1)
+    expect(engine.formatForDisplay).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(entry)).toBe(snapshot)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
+  })
+  it('formats a legacy cache entry on explicit Compare without rewriting it or rerunning romanization', async () => {
+    const raw = 'aoiasagakuru', engine = provider('japanese-kuroshiro', 'Local Japanese', '青い朝が来る', raw)
+    engine.romanize = vi.fn(engine.romanize)
+    engine.formatForDisplay = vi.fn().mockResolvedValue('aoi asa ga kuru')
+    const entry = { cacheKey: 'legacy', sourceId: 'provider-comparison', providerId: engine.id, providerVersion: engine.version!, originalText: '青い朝が来る', romanizedText: raw, createdAt: 1, updatedAt: 1 }
+    const cache: RomanizationCache = { get: vi.fn().mockResolvedValue(entry), set: vi.fn(), clear: vi.fn(), delete: vi.fn() }
+    const snapshot = JSON.stringify(entry)
+    render(<ProviderComparison providers={[engine]} cache={cache} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Compare providers' }))
+    await screen.findByText('aoi asa ga kuru')
+    fireEvent.change(screen.getByLabelText('Comparison reading display'), { target: { value: 'raw' } })
+    expect(screen.getByText(raw)).toBeInTheDocument()
+    expect(engine.romanize).not.toHaveBeenCalled()
+    expect(engine.formatForDisplay).toHaveBeenCalledTimes(1)
+    expect(cache.set).not.toHaveBeenCalled()
+    expect(JSON.stringify(entry)).toBe(snapshot)
+  })
+})

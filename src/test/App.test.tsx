@@ -8,7 +8,9 @@ describe('ChorusGlyph starter page', () => {
 
     expect(screen.getByText('ChorusGlyph')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Lyric workspace', level: 1 })).toBeInTheDocument()
-    expect(screen.getByText(/timed lines with optional local readings/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Active lyrics' })).toBeInTheDocument()
+    expect(document.querySelector('#lyric-source-tools')).not.toHaveAttribute('open')
+    fireEvent.click(screen.getByText('Timing & reading settings'))
     expect(screen.getByRole('combobox', { name: 'Reading language' })).toHaveValue('japanese-kuroshiro')
     expect(screen.getByRole('option', { name: 'Japanese — Kuroshiro + Kuromoji' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Korean — Korean Romanization' })).toBeInTheDocument()
@@ -19,6 +21,8 @@ describe('ChorusGlyph starter page', () => {
   it('uses development demo metadata through the normal candidate flow', () => {
     render(<App />)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    fireEvent.click(screen.getByText('Connection help and demo'))
     fireEvent.click(screen.getByRole('button', { name: 'Use demo now-playing data' }))
 
     expect(screen.getByText('Demo morning track')).toBeInTheDocument()
@@ -27,25 +31,30 @@ describe('ChorusGlyph starter page', () => {
   })
   it('preserves loaded lyrics and source across demo suggestion, preparation, mode selection, and cancellation', async () => {
     render(<App />)
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Load lyrics' }))
     fireEvent.change(screen.getByLabelText('Timed LRC text'), { target: { value: '[00:00.00]手書きの歌詞' } })
     fireEvent.click(screen.getByRole('button', { name: 'Load pasted text' }))
     await screen.findByText('手書きの歌詞')
     const active = screen.getByRole('region', { name: 'Synchronized lyrics' })
-    const unchanged = active.textContent
+    const unchanged = active.querySelector('.lyric-rows')?.textContent
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    fireEvent.click(screen.getByText('Connection help and demo'))
     fireEvent.click(screen.getByRole('button', { name: 'Use demo now-playing data' }))
     expect(within(active).queryByText('Demo morning track')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Prepare lyric search' }))
     expect(screen.getByRole('button', { name: 'Search LRCLIB' })).toHaveFocus()
     expect(screen.getByLabelText('LRCLIB track title')).toHaveValue('Demo morning track')
     fireEvent.click(screen.getByRole('radio', { name: 'Windows companion · Optional' }))
-    expect(active.textContent).toBe(unchanged)
+    expect(active.querySelector('.lyric-rows')?.textContent).toBe(unchanged)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel candidate search' }))
-    expect(active.textContent).toBe(unchanged)
+    expect(active.querySelector('.lyric-rows')?.textContent).toBe(unchanged)
     expect(screen.getByRole('button', { name: 'Search LRCLIB' })).toHaveFocus()
   })
 
   it('returns focus to the suggestions heading when dismissal removes the trigger', () => {
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    fireEvent.click(screen.getByText('Connection help and demo'))
     fireEvent.click(screen.getByRole('button', { name: 'Use demo now-playing data' }))
     const dismiss = screen.getByRole('button', { name: 'Dismiss' })
     dismiss.focus()
@@ -62,11 +71,14 @@ describe('ChorusGlyph starter page', () => {
     vi.stubGlobal('fetch', fetchMock)
     try {
       render(<App />)
-      fireEvent.change(screen.getByLabelText('Timed LRC text'), { target: { value: '[00:00.00]My already loaded line' } })
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Load lyrics' }))
+    fireEvent.change(screen.getByLabelText('Timed LRC text'), { target: { value: '[00:00.00]My already loaded line' } })
       fireEvent.click(screen.getByRole('button', { name: 'Load pasted text' }))
       await screen.findByText('My already loaded line')
       const active = screen.getByRole('region', { name: 'Synchronized lyrics' })
-      fireEvent.click(screen.getByRole('button', { name: 'Use demo now-playing data' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Tools' }))
+    fireEvent.click(screen.getByText('Connection help and demo'))
+    fireEvent.click(screen.getByRole('button', { name: 'Use demo now-playing data' }))
       fireEvent.click(screen.getByRole('button', { name: 'Prepare lyric search' }))
       expect(fetchMock).not.toHaveBeenCalled()
       fireEvent.click(screen.getByRole('button', { name: 'Search LRCLIB' }))

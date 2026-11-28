@@ -8,6 +8,7 @@ export type RomanizationCacheEntry = {
   providerVersion: string
   originalText: string
   romanizedText: string
+  readableText?: string
   createdAt: number
   updatedAt: number
 }

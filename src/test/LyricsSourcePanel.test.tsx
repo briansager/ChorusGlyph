@@ -136,7 +136,7 @@ describe('LyricsSourcePanel explicit LRCLIB review', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Search again' }))
     expect(screen.getByLabelText('LRCLIB track title')).toHaveFocus()
     expect(screen.getByLabelText('LRCLIB track title')).toHaveValue(result.trackName)
-    expect(searchLyrics).toHaveBeenCalledTimes(1)
+    expect(searchLyrics).toHaveBeenCalledTimes(2)
     expect(onLoaded).not.toHaveBeenCalled()
   })
 
@@ -284,6 +284,68 @@ describe('LyricsSourcePanel explicit LRCLIB review', () => {
     await screen.findByText('Duration differs by more than 2 seconds (10.0s difference).')
     expect(reference.duration).toBe(120)
     expect(client.searchLyrics).toHaveBeenCalledExactlyOnceWith({ trackName: result.trackName, artistName: result.artistName })
+  })
+
+
+  it('prepares separate normalized editable text while preserving the original detected title and artist', async () => {
+    const original = { title: 'インソムニア (INSOMNIA) – Eve Music Video', artist: 'Ｅｖｅ' }
+    const searchLyrics = vi.fn().mockResolvedValue([result]), onLoaded = vi.fn()
+    render(<LyricsSourcePanel onLoaded={onLoaded} activeDocument={active} searchPrefill={original} candidateSearchActive lrclibClient={{ searchLyrics }} />)
+    expect(screen.getByLabelText('LRCLIB track title')).toHaveValue('インソムニア (INSOMNIA)')
+    expect(screen.getByLabelText('LRCLIB artist')).toHaveValue('Eve')
+    expect(screen.getByText(/Detected title:/)).toHaveTextContent(original.title)
+    expect(screen.getByText(/Detected title:/)).toHaveTextContent(original.artist)
+    expect(searchLyrics).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('LRCLIB track title'), { target: { value: 'Edited (Live) (Official Video)' } })
+    fireEvent.change(screen.getByLabelText('LRCLIB artist'), { target: { value: 'Edited Artist' } })
+    clickSearch()
+    await screen.findByRole('article')
+    expect(searchLyrics).toHaveBeenCalledExactlyOnceWith({ trackName: 'Edited (Live)', artistName: 'Edited Artist' })
+    expect(screen.getByRole('status', { name: 'LRCLIB queries used' })).toHaveTextContent('Edited (Live) · Artist: Edited Artist')
+    expect(original.title).toBe('インソムニア (INSOMNIA) – Eve Music Video')
+    expect(onLoaded).not.toHaveBeenCalled()
+  })
+  it('tries fallbacks sequentially only after empty results and stops when a query returns records', async () => {
+    const first = deferred<LrclibSearchResult[]>()
+    const searchLyrics = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce([result])
+    render(<LyricsSourcePanel onLoaded={vi.fn()} searchPrefill={{ title: 'インソムニア (INSOMNIA) – Eve Music Video', artist: 'Eve' }} lrclibClient={{ searchLyrics }} />)
+    expect(searchLyrics).not.toHaveBeenCalled()
+    clickSearch()
+    expect(searchLyrics).toHaveBeenCalledExactlyOnceWith({ trackName: 'インソムニア (INSOMNIA)', artistName: 'Eve' })
+    await act(async () => first.resolve([]))
+    await screen.findByRole('article')
+    expect(searchLyrics.mock.calls).toEqual([
+      [{ trackName: 'インソムニア (INSOMNIA)', artistName: 'Eve' }],
+      [{ trackName: 'インソムニア', artistName: 'Eve' }],
+    ])
+  })
+  it.each(['empty', 'error'])('bounds unsuccessful searches and preserves the real active lyrics on %s', async (mode) => {
+    const searchLyrics = mode === 'empty' ? vi.fn().mockResolvedValue([]) : vi.fn().mockRejectedValue(new Error('Network unavailable'))
+    function Harness() {
+      const [document, setDocument] = useState(active)
+      return <><output aria-label="Active document">{document.lines[0].text}</output><LyricsSourcePanel onLoaded={setDocument} activeDocument={document} searchPrefill={{ title: 'インソムニア (INSOMNIA) - Eve Music Video', artist: 'Eve' }} lrclibClient={{ searchLyrics }} /></>
+    }
+    render(<Harness />); clickSearch()
+    if (mode === 'empty') await screen.findByText(/No results found/)
+    else await screen.findByText('Network unavailable')
+    expect(searchLyrics).toHaveBeenCalledTimes(mode === 'empty' ? 3 : 1)
+    expect(screen.getByLabelText('Active document')).toHaveTextContent('My current lyrics')
+    for (const name of ['Search again', 'Use manual input', 'Import local LRC']) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+  })
+  it('does not start a fallback when an older empty response arrives after cancellation', async () => {
+    const old = deferred<LrclibSearchResult[]>(), searchLyrics = vi.fn().mockReturnValue(old.promise)
+    render(<LyricsSourcePanel onLoaded={vi.fn()} searchPrefill={{ title: 'Old (ALIAS)', artist: 'Artist' }} lrclibClient={{ searchLyrics }} />)
+    clickSearch(); fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await act(async () => old.resolve([]))
+    expect(searchLyrics).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+  it('does not send any request for upload labels without a usable title', () => {
+    const searchLyrics = vi.fn()
+    render(<LyricsSourcePanel onLoaded={vi.fn()} searchPrefill={{ title: '(Official Video)' }} lrclibClient={{ searchLyrics }} />)
+    clickSearch()
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a track title')
+    expect(searchLyrics).not.toHaveBeenCalled()
   })
 
 })

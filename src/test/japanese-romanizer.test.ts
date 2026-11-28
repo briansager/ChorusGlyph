@@ -60,7 +60,7 @@ describe('JapaneseRomanizerProvider', () => {
     expect(createAnalyzer).toHaveBeenCalledOnce()
     expect(converter.init).toHaveBeenCalledOnce()
     expect(analyzer.init).not.toHaveBeenCalled()
-    expect(converter.convert).toHaveBeenCalledTimes(2)
+    expect(converter.convert).toHaveBeenCalledTimes(4)
   })
 
   it('returns an unsupported result for non-Japanese text without initializing', async () => {
@@ -89,4 +89,10 @@ describe('JapaneseRomanizerProvider', () => {
       'Japanese romanization initialization failed: dictionary failed',
     )
   })
+  it('preserves a successful raw conversion when optional display formatting fails', async () => {
+    const { provider, converter } = createMockProvider()
+    converter.convert.mockResolvedValueOnce('aoiasagakuru').mockRejectedValueOnce(new Error('display unavailable'))
+    await expect(provider.romanize({ text: '青い朝が来る' })).resolves.toMatchObject({ romanizedText: 'aoiasagakuru', status: 'complete' })
+  })
+
 })
