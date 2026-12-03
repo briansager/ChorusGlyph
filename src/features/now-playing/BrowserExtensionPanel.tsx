@@ -14,7 +14,7 @@ export function BrowserExtensionPanel({ source, status }: { source: BrowserExten
     {status.status === 'not-installed' && <p className="helper">No extension response. Install or enable it and refresh this tab. A disabled extension or blocked site access can also prevent detection.</p>}
     {status.status === 'installed-disconnected' && <p className="helper">Choose Connect extension to read supported browser-tab metadata. After extension reloads, refresh this page and the media tabs.</p>}
     {status.status === 'no-media' && <p className="helper">Open a supported player. Unavailable or unrecognized player controls are treated as no media, without guessing.</p>}
-    {status.status === 'unsupported-page' && <p className="helper">Use a YouTube watch page or Spotify Web. Shorts, embedded players and other sites are outside this prototype.</p>}
+    {status.status === 'unsupported-page' && <p className="helper">Use a YouTube watch page. Spotify timing, Shorts, embedded players and other sites are unsupported.</p>}
     {status.media && <div className="mt-3">
       <p>{status.media.title}</p>
       {status.media.artist && <p className="helper">{status.media.sourceSite === 'youtube' ? 'Channel' : 'Artist'}: {status.media.artist}</p>}
@@ -22,7 +22,7 @@ export function BrowserExtensionPanel({ source, status }: { source: BrowserExten
       <p className="helper">{status.media.playbackState === 'playing' ? 'Playing' : 'Paused'} · {status.media.sourceSite === 'youtube' ? 'YouTube' : 'Spotify Web'}</p>
     </div>}
     <details className="help-disclosure"><summary>Supported players and privacy</summary>
-    <p className="helper">Browser tabs only: YouTube watch pages and compatible Spotify Web player UI. No Spotify desktop, VLC, games, or other Windows applications.</p>
+    <p className="helper">Browser timing supports YouTube watch pages. Spotify Web timing is not supported. No Spotify desktop, VLC, games, or other Windows applications.</p>
     <p className="helper">Metadata stays in memory. Detection never searches LRCLIB or replaces active lyrics. In Active lyrics, choose Follow browser timing to associate the loaded lyrics with this media.</p>
     </details>
     <div className="action-row">

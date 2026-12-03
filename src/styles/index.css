@@ -300,3 +300,18 @@ label > .icon { margin-right: var(--space-2); }
 .romanization-toolbar .reading-language { flex: 1 1 200px; }
 .romanization-toolbar > button { flex: 0 0 auto; }
 .romanization-toolbar > .helper { flex-basis: 100%; margin-top: 0; }
+
+/* Timing feedback uses stable text transitions; the live timer remains separate. */
+.sync-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.timing-state { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.timing-state [role="status"] { font-weight: 600; }
+.timing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.timing-help, .timing-song { color: var(--text-secondary); font-size: 14px; line-height: 20px; }
+.timing-song { overflow-wrap: anywhere; }
+@media (min-width: 1200px) {
+  .sync-summary { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .timing-help, .timing-song { grid-column: 1 / -1; }
+}
+@media (max-width: 639px) {
+  .timing-actions > button { flex: 1 1 140px; padding-inline: 8px; }
+}

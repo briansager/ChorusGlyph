@@ -4,8 +4,10 @@ import type { BrowserExtensionStatus } from './browser-extension-source'
 import type { BrowserMedia, BrowserSample } from './browser-extension-protocol'
 
 export const MAX_PLAYBACK_AGE_MS = 5000
+export const MAX_PLAYBACK_FUTURE_MS = 500
+export type PlaybackEndReason = 'disconnected' | 'media-unavailable' | 'media-changed' | 'document-changed'
 export type SyncStatus = 'Synced' | 'Paused' | 'Waiting for position' | 'Timing unavailable' | 'Stale media data' | 'Manual timing'
-export type PlaybackView = { status: SyncStatus; position?: number; following: boolean; notice?: string }
+export type PlaybackView = { status: SyncStatus; position?: number; following: boolean; notice?: string; endReason?: PlaybackEndReason }
 export function hasTimedLyrics(document: LyricsDocument): boolean {
   return document.lines.length > 0 && document.lines.every(line => Number.isFinite(line.startTime) && line.startTime >= 0)
 }
@@ -13,34 +15,35 @@ const identity = (media: BrowserMedia, sample: BrowserSample) => JSON.stringify(
 type Anchor = { media: BrowserMedia; sample: BrowserSample; received: number; wall: number; age: number }
 /** Pure clock/binding state. No lyric loading, requests, storage or media control. */
 export class BrowserPlaybackClock {
-  private binding?: { document: LyricsDocument; identity: string }
+  private binding?: { document: LyricsDocument; identity: string; title: string }
   private anchor?: Anchor
   private highWater = -1
   private state: PlaybackView = { status: 'Manual timing', following: false }
   constructor(private readonly monotonic = () => performance.now(), private readonly wall = () => Date.now()) {}
   bind(document: LyricsDocument, status: BrowserExtensionStatus): boolean {
-    if (!hasTimedLyrics(document) || status.status !== 'song-detected' || !status.media || !status.sample) return false
-    this.binding = { document, identity: identity(status.media, status.sample) }
+    if (!hasTimedLyrics(document) || status.status !== 'song-detected' || !status.media || status.media.sourceSite !== 'youtube' || !status.sample) return false
+    this.binding = { document, identity: identity(status.media, status.sample), title: status.media.title }
     this.anchor = undefined; this.highWater = -1
     this.observe(status)
     return true
   }
-  stop(notice?: string) {
+  getAssociatedTitle(): string | undefined { return this.binding?.title }
+  stop(notice?: string, endReason?: PlaybackEndReason) {
     this.binding = undefined; this.anchor = undefined; this.highWater = -1
-    this.state = { status: notice ? 'Timing unavailable' : 'Manual timing', following: false, ...(notice ? { notice } : {}) }
+    this.state = { status: notice ? 'Timing unavailable' : 'Manual timing', following: false, ...(notice ? { notice } : {}), ...(endReason ? { endReason } : {}) }
   }
   documentChanged(document: LyricsDocument) {
-    if (this.binding && this.binding.document !== document) this.stop('These lyrics are not bound to the browser media. Choose Follow browser timing to associate them.')
+    if (this.binding && this.binding.document !== document) this.stop('These lyrics are not bound to the browser media. Choose Follow browser timing to associate them.', 'document-changed')
   }
   observe(status: BrowserExtensionStatus) {
     if (!this.binding) return
     const { media, sample } = status
     if (status.status !== 'song-detected' || !media || !sample) {
-      this.stop('Browser timing disconnected or unavailable. Active lyrics are unchanged.')
+      this.stop('Browser timing disconnected or unavailable. Active lyrics are unchanged.', status.status === 'installed-disconnected' || status.status === 'not-installed' ? 'disconnected' : 'media-unavailable')
       return
     }
     if (identity(media, sample) !== this.binding.identity) {
-      this.stop('New browser media has no bound lyric document. Active lyrics are unchanged.')
+      this.stop('New browser media has no bound lyric document. Active lyrics are unchanged.', 'media-changed')
       return
     }
     // A new worker reply containing the same cached sample must not reset its age.
@@ -54,7 +57,7 @@ export class BrowserPlaybackClock {
     if (!a) return { status: 'Waiting for position', following: true }
     const elapsed = this.monotonic() - a.received
     const age = a.age + elapsed
-    if (a.age < -500 || elapsed < 0 || age > MAX_PLAYBACK_AGE_MS || Math.abs((this.wall() - a.wall) - elapsed) > 1000) {
+    if (a.age < -MAX_PLAYBACK_FUTURE_MS || elapsed < 0 || age > MAX_PLAYBACK_AGE_MS || Math.abs((this.wall() - a.wall) - elapsed) > 1000) {
       return { status: 'Stale media data', following: true }
     }
     if (a.media.position === undefined || !Number.isFinite(a.media.position) || a.media.position < 0) return { status: 'Waiting for position', following: true }

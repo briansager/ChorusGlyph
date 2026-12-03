@@ -1,3 +1,5 @@
+import { browserTimingPresentation } from './browser-timing-presentation'
+import type { BrowserExtensionStatus } from '../../domain/now-playing/browser-extension-source'
 import { displayRomanization } from '../../domain/romanization/romanization-display'
 import { hasTimedLyrics, type BrowserPlaybackClock } from '../../domain/now-playing/playback-clock'
 import type { LyricsDocument } from '../../domain/lyrics/lyrics-types'
@@ -13,7 +15,9 @@ type SyncedLyricsProps = {
   connectionLabel?: string
   document?: LyricsDocument
   playbackClock?: BrowserPlaybackClock
-  browserTimingAvailable?: boolean
+  browserStatus?: BrowserExtensionStatus
+  onBrowserConnection?: () => void
+  onReconnectBrowser?: () => void
   onFollowBrowserTiming?: () => void
   onManualTiming?: () => void
   lines: LyricLine[]
@@ -52,7 +56,9 @@ export function SyncedLyrics({
   connectionLabel,
   document,
   playbackClock,
-  browserTimingAvailable = false,
+  browserStatus,
+  onBrowserConnection,
+  onReconnectBrowser,
   onFollowBrowserTiming,
   onManualTiming,
   lines,
@@ -80,6 +86,10 @@ export function SyncedLyrics({
   const [editingLineId, setEditingLineId] = useState<string>()
   const [readingDisplay, setReadingDisplay] = useState('readable')
   const [draftReading, setDraftReading] = useState('')
+  const followButton = useRef<HTMLButtonElement>(null)
+  const manualButton = useRef<HTMLButtonElement>(null)
+  const timingStatus = useRef<HTMLParagraphElement>(null)
+  const timingFocus = useRef<'manual' | 'follow' | undefined>(undefined)
   const [offsetDraft, setOffsetDraft] = useState(timingOffset.toFixed(2))
   useEffect(() => setOffsetDraft(timingOffset.toFixed(2)), [timingOffset])
   const offsetValid = isValidOffsetEntry(offsetDraft)
@@ -119,6 +129,19 @@ export function SyncedLyrics({
   const displayTime = external ? view?.position : currentTime
   const timed = document ? hasTimedLyrics(document) : lines.length > 0 && lines.every(line => Number.isFinite(line.startTime))
   const activeLineId = timed && displayTime !== undefined ? getActiveLineId(lines, displayTime, timingOffset) : undefined
+  const timing = browserTimingPresentation(timed, browserStatus, view)
+  const associatedTitle = view?.following ? playbackClock?.getAssociatedTitle() : undefined
+  const detectedTitle = !view?.following && browserStatus?.status === 'song-detected' && browserStatus.media?.sourceSite === 'youtube' ? browserStatus.media.title : undefined
+  useEffect(() => {
+    const requested = timingFocus.current
+    if (!requested) return
+    timingFocus.current = undefined
+    if (requested === 'manual' && view?.following) manualButton.current?.focus()
+    else if (requested === 'follow' && !external) {
+      if (followButton.current && !followButton.current.disabled) followButton.current.focus()
+      else timingStatus.current?.focus()
+    }
+  })
 
   const togglePlayback = () => {
     if (timerRef.current?.isPlaying()) {
@@ -151,12 +174,20 @@ export function SyncedLyrics({
       </div>
 
       <div hidden={!lines.length} className="sync-summary" aria-label="Lyric synchronization">
-        {connectionLabel && <span className="connection-state">Media: {connectionLabel}</span>}
-        <p role="status">{timed ? view?.status ?? 'Manual timing' : 'Manual timing · Unsynchronized lyrics'}</p>
-        {view?.notice && <p>{view.notice}</p>}
-        {!timed && <p>Timing unavailable for untimed lyrics. Text remains unsynchronized.</p>}
-        {playbackClock && !view?.following && timed && <button type="button" disabled={!browserTimingAvailable} onClick={onFollowBrowserTiming}>Follow browser timing</button>}
-        {external && <button type="button" onClick={onManualTiming}>Use manual timing</button>}
+        <div className="timing-state">
+          <p ref={timingStatus} tabIndex={-1} role="status" aria-live="polite" aria-atomic="true">{timing.label}</p>
+          {connectionLabel && !browserStatus && <span className="connection-state">Media: {connectionLabel}</span>}
+        </div>
+        <div className="timing-actions">
+          {!view?.following && <button ref={followButton} type="button" disabled={!timing.canFollow || !onFollowBrowserTiming} aria-describedby="browser-timing-help" onClick={() => { if (followButton.current === globalThis.document.activeElement) timingFocus.current = 'manual'; onFollowBrowserTiming?.() }}>Follow browser timing</button>}
+          {external && <button ref={manualButton} type="button" disabled={!onManualTiming} onClick={() => { if (manualButton.current === globalThis.document.activeElement) timingFocus.current = 'follow'; onManualTiming?.() }}>Use manual timing</button>}
+          {!view?.following && !timing.canFollow && (timing.recovery === 'connect' && onReconnectBrowser
+            ? <button type="button" onClick={onReconnectBrowser}>Connect browser</button>
+            : timing.recovery && onBrowserConnection ? <button type="button" onClick={onBrowserConnection}>Browser connection</button> : null)}
+        </div>
+        {timing.help && <p id="browser-timing-help" className="timing-help">{timing.help}</p>}
+        {associatedTitle && <p className="timing-song">Associated YouTube: {associatedTitle}</p>}
+        {detectedTitle && <p className="timing-song">Detected YouTube: {detectedTitle}</p>}
       </div>
       {onRomanize && (
         <div hidden={!lines.length} className="romanization-toolbar" role="group" aria-label="Generate readings">
@@ -257,6 +288,7 @@ export function SyncedLyrics({
         <details className="help-disclosure"><summary>Reading and timing help</summary>
           <p className="helper">Readable uses verified boundaries where available; uncertain readings stay unchanged. Local edits remain verbatim in Readable. Raw provider output shows the retained provider reading when available; otherwise the local edit remains shown.</p>
           <p className="helper">Follow browser timing links these lyrics to the detected media. It does not load or search for lyrics.</p>
+          <p className="helper">Browser timing details: {view?.status ?? 'Manual timing'}. Connection: {browserStatus?.status ?? 'Browser source not selected'}. {view?.notice}</p>
         </details>
       </details>
       {romanizationError && (

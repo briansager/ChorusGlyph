@@ -233,3 +233,58 @@ describe('visible romanization generation', () => {
     expect(screen.getByRole('heading', { name: 'No lyrics yet' })).toBeInTheDocument()
   })
 })
+
+
+describe('19A timing controls', () => {
+  it('keeps disabled Follow explained and opens only the existing connection tools on explicit action', () => {
+    const open = vi.fn(), follow = vi.fn()
+    render(<SyncedLyrics lines={lines} onFollowBrowserTiming={follow} onBrowserConnection={open} onRomanize={() => {}} />)
+    const action = screen.getByRole('button', { name: 'Follow browser timing' })
+    expect(action).toBeDisabled(); expect(action.closest('details')).toBeNull()
+    expect(screen.getByText('Choose Browser extension in Song connection to follow YouTube.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Romanize' })).toBeVisible()
+    expect(open).not.toHaveBeenCalled(); expect(follow).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Browser connection' }))
+    expect(open).toHaveBeenCalledOnce(); expect(follow).not.toHaveBeenCalled()
+  })
+  it('retains the associated title and corrections, moves keyboard focus on explicit timing actions, and keeps ticks outside live status', () => {
+    let elapsed = 0
+    const doc = { sourceId: 'paste-text', lines }, clock = new BrowserPlaybackClock(() => elapsed, () => 10000 + elapsed)
+    let status = { status: 'song-detected' as const, media: { ...youtubePlaying, position: 2.25 }, sample: { session: 'fixture', revision: 1, observedAt: 10000 } }
+    let renderAgain = () => {}
+    const follow = vi.fn(() => { clock.bind(doc, status); renderAgain() })
+    const manual = vi.fn(() => { clock.stop(); renderAgain() })
+    const workspace = () => <SyncedLyrics document={doc} lines={lines} playbackClock={clock} browserStatus={status} onFollowBrowserTiming={follow} onManualTiming={manual} romanizedLines={{ one: 'My  local reading' }} editedLines={{ one: true }} timingOffset={0.5} />
+    vi.spyOn(Date, 'now').mockImplementation(() => 10000 + elapsed)
+    const result = render(workspace()); renderAgain = () => result.rerender(workspace())
+    try {
+      const button = screen.getByRole('button', { name: 'Follow browser timing' }); button.focus(); fireEvent.click(button)
+      expect(screen.getByRole('button', { name: 'Use manual timing' })).toHaveFocus()
+      expect(screen.getByText('Associated YouTube: ' + youtubePlaying.title)).toBeInTheDocument()
+      const live = result.container.querySelector('.timing-state [role="status"]')!
+      expect(live).toHaveTextContent('Following browser playback')
+      elapsed += 500; renderAgain()
+      expect(result.container.querySelector('.timing-state [role="status"]')).toBe(live)
+      expect(live).toHaveTextContent('Following browser playback')
+      expect(screen.getByLabelText('Current timer position')).toHaveAttribute('aria-live', 'off')
+      status = { ...status, media: { ...status.media, playbackState: 'paused', advancing: false }, sample: { ...status.sample, revision: 2, observedAt: 10500 } }
+      clock.observe(status); renderAgain(); expect(live).toHaveTextContent('Playback paused')
+      expect(screen.getByText('First original line')).toHaveAttribute('data-active', 'true')
+      expect(result.container.querySelector('.active-reading')?.textContent).toBe('My  local reading')
+      const back = screen.getByRole('button', { name: 'Use manual timing' }); back.focus(); fireEvent.click(back)
+      expect(screen.getByRole('button', { name: 'Follow browser timing' })).toHaveFocus()
+      expect(live).toHaveTextContent('Manual timing'); expect(clock.getAssociatedTitle()).toBeUndefined()
+    } finally { vi.restoreAllMocks() }
+  })
+  it('does not enable a cached stale sample or imply that fresh detection has bound the document', () => {
+    const follow = vi.fn(), clock = new BrowserPlaybackClock()
+    const status = { status: 'song-detected' as const, media: youtubePlaying, sample: { session: 'fixture', revision: 1, observedAt: Date.now() - 6000 } }
+    const { rerender } = render(<SyncedLyrics lines={lines} playbackClock={clock} browserStatus={status} onFollowBrowserTiming={follow} />)
+    expect(screen.getByRole('button', { name: 'Follow browser timing' })).toBeDisabled()
+    expect(screen.getByText('Waiting for fresh YouTube playback data.')).toBeInTheDocument()
+    rerender(<SyncedLyrics lines={lines} playbackClock={clock} browserStatus={{ ...status, sample: { ...status.sample, observedAt: Date.now() } }} onFollowBrowserTiming={follow} />)
+    expect(screen.getByRole('button', { name: 'Follow browser timing' })).toBeEnabled()
+    expect(screen.getByText('Manual timing', { exact: true })).toBeInTheDocument()
+    expect(follow).not.toHaveBeenCalled(); expect(clock.getView().following).toBe(false)
+  })
+})

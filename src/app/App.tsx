@@ -306,7 +306,9 @@ export function App() {
             connectionLabel={connectionLabel}
             document={lyricsDocument}
             playbackClock={extensionSelected ? playbackClock : undefined}
-            browserTimingAvailable={extensionSelected && extensionStatus.status === 'song-detected' && Boolean(extensionStatus.sample)}
+            browserStatus={extensionSelected ? extensionStatus : undefined}
+            onBrowserConnection={() => openTool(connectionTools.current)}
+            onReconnectBrowser={extensionSelected ? () => extensionSource.connect() : undefined}
             onFollowBrowserTiming={() => { playbackClock.bind(lyricsDocument, extensionStatus); updatePlaybackBinding(value => value + 1) }}
             onManualTiming={() => { playbackClock.stop(); updatePlaybackBinding(value => value + 1) }}
             lines={lyricsDocument.lines}

@@ -28,12 +28,13 @@ async function connect() {
   fireEvent.click(screen.getByRole('button', { name: 'Connect extension' })); await advance()
 }
 describe('browser metadata → worker → bridge → adapter → workspace clock', () => {
+  let api: ReturnType<typeof fakeChrome>
   let media: BrowserMedia
   let cleanup: () => void
   let fetchMock: ReturnType<typeof vi.fn>
   beforeEach(() => {
     vi.useFakeTimers(); fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
-    const api = fakeChrome(), win = fakeWindow(); transport.windowRef = win.windowRef
+    api = fakeChrome(); const win = fakeWindow(); transport.windowRef = win.windowRef
     let revision = 0
     media = { ...youtubePlaying, position: 0 }
     api.tabs.query.mockImplementation(async q => q.url ? [{ id: 1, url: youtubeUrl }] : [{ id: 99, url: APP_ORIGIN }])
@@ -51,13 +52,13 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
     expect(within(active()).getByText('Manual timing', { exact: true })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: youtubePlaying.title })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
-    expect(within(active()).getByText('Synced', { exact: true })).toBeInTheDocument()
+    expect(within(active()).getByText('Following browser playback', { exact: true })).toBeInTheDocument()
     expect(screen.getByText('Original first line')).toHaveAttribute('data-active', 'true')
     await advance(1100)
     expect(screen.getByText('Original second line')).toHaveAttribute('data-active', 'true')
     media = { ...media, playbackState: 'paused', advancing: false, position: 1.2 }
     await advance(1400)
-    expect(within(active()).getByText('Paused', { exact: true })).toBeInTheDocument()
+    expect(within(active()).getByText('Playback paused', { exact: true })).toBeInTheDocument()
     const position = screen.getByLabelText('Current timer position').textContent
     await advance(500)
     expect(screen.getByLabelText('Current timer position')).toHaveTextContent(position!)
@@ -71,7 +72,7 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
     render(<App />); await paste(); await connect()
     fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' })); await advance(1100)
     media = { ...media, seeking: true, position: 10 }; await advance(1400)
-    expect(within(active()).getByText('Waiting for position')).toBeInTheDocument()
+    expect(within(active()).getByText('Waiting for fresh playback data')).toBeInTheDocument()
     expect(screen.getByText('Original second line')).toHaveAttribute('data-active', 'false')
     media = { ...media, seeking: false }; await advance(2500)
     expect(screen.getByText('Original third line')).toHaveAttribute('data-active', 'true')
@@ -89,7 +90,7 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
     await paste(); await connect()
     fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect extension' }))
-    expect(within(active()).getByText('Timing unavailable', { exact: true })).toBeInTheDocument()
+    expect(within(active()).getByText('Browser disconnected', { exact: true })).toBeInTheDocument()
     expect(screen.getByText('Original first line')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: /^Manual$/ }))
     expect(screen.getByRole('button', { name: 'Start lyric preview' })).toBeEnabled()
@@ -108,7 +109,7 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
       expect(screen.getByRole('button', { name: 'Select lyrics' })).toBeDisabled()
       fireEvent.click(screen.getByText('Preview details'))
       expect(screen.getByText('Original unsynchronized preview text')).toBeInTheDocument()
-      expect(within(active()).getByText('Synced', { exact: true })).toBeInTheDocument()
+      expect(within(active()).getByText('Following browser playback', { exact: true })).toBeInTheDocument()
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Select lyrics' }))
       expect(screen.getByText('Original first line')).toBeInTheDocument()
@@ -147,14 +148,14 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
       fireEvent.click(summary); fireEvent.click(summary)
       expect(summary.parentElement!.hasAttribute('open')).toBe(wasOpen)
       expect(second).toHaveAttribute('data-active', 'true')
-      expect(within(active()).getByText('Synced', { exact: true })).toBeInTheDocument()
+      expect(within(active()).getByText('Following browser playback', { exact: true })).toBeInTheDocument()
     }
 
     for (const value of ['raw', 'readable']) {
       fireEvent.change(screen.getByLabelText('Active lyrics reading display'), { target: { value } })
       fireEvent.change(screen.getByLabelText('Comparison reading display'), { target: { value } })
       expect(within(active()).getByText(value === 'raw' ? 'aoiasagakuru' : 'aoi asa ga kuru')).toBeInTheDocument()
-      expect(within(active()).getByText('Synced', { exact: true })).toBeInTheDocument()
+      expect(within(active()).getByText('Following browser playback', { exact: true })).toBeInTheDocument()
       expect(second).toHaveAttribute('data-active', 'true')
       expect(first).toHaveAttribute('data-active', 'false')
       expect(screen.getByLabelText('Current timer position').textContent).toBe(before)
@@ -169,6 +170,57 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
     expect(JSON.stringify(save.mock.calls)).toBe(cacheSnapshot)
     expect(fetchMock).not.toHaveBeenCalled()
     romanize.mockRestore(); get.mockRestore(); save.mockRestore(); format.mockRestore()
+  })
+
+  it('recovers beside the lyrics without silently re-associating after reconnect or song changes, retaining corrections and offsets', async () => {
+    const romanize = vi.spyOn(JapaneseRomanizerProvider.prototype, 'romanize').mockResolvedValue({ originalText: '朝の光', romanizedText: 'asanohikari', readableText: 'asa no hikari', providerId: 'japanese-kuroshiro', status: 'complete' })
+    try {
+      render(<App />); await paste('[00:00.00]朝の光')
+      fireEvent.click(screen.getByRole('button', { name: 'Romanize' })); await advance()
+      fireEvent.click(screen.getByRole('button', { name: 'Edit reading' }))
+      fireEvent.change(screen.getByLabelText('Edit reading for 朝の光'), { target: { value: 'My  local reading' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save reading' })); await advance()
+      fireEvent.click(screen.getByText('Timing & reading settings'))
+      fireEvent.change(screen.getByLabelText('Offset (seconds)'), { target: { value: '0.50' } })
+      await connect()
+      fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
+      expect(within(active()).getByText('Associated YouTube: ' + youtubePlaying.title)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Disconnect extension' }))
+      expect(within(active()).getByText('Browser disconnected', { exact: true })).toBeInTheDocument()
+      fireEvent.click(document.querySelector('#connection-tools > summary')!)
+      fireEvent.click(screen.getByRole('button', { name: 'Connect browser' })); await advance()
+      expect(within(active()).getByText('Timing association ended')).toBeInTheDocument()
+      expect(within(active()).queryByText(/^Associated YouTube:/)).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Follow browser timing' })).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
+      expect(within(active()).getByText('Following browser playback')).toBeInTheDocument()
+      media = { ...changedSong, position: 0 }; await advance(2500)
+      expect(within(active()).getByText('Timing association ended')).toBeInTheDocument()
+      media = { ...youtubePlaying, position: 0 }; await advance(2500)
+      expect(within(active()).getByText('Timing association ended')).toBeInTheDocument()
+      expect(within(active()).queryByText(/^Associated YouTube:/)).not.toBeInTheDocument()
+      expect(document.querySelector('.active-reading')?.textContent).toBe('My  local reading')
+      expect(screen.getByLabelText('Offset (seconds)')).toHaveValue(0.5)
+      expect(romanize).toHaveBeenCalledTimes(1); expect(fetchMock).not.toHaveBeenCalled()
+    } finally { romanize.mockRestore() }
+  })
+  it('expires repeated cached samples, disables stale follow, and requires a new explicit action after Manual recovery', async () => {
+    render(<App />); await paste(); await connect()
+    fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
+    const held = mediaPacket(media, { revision: 100 })
+    api.tabs.sendMessage.mockResolvedValue(held)
+    await advance(5200)
+    expect(within(active()).getByText('Waiting for fresh playback data')).toBeInTheDocument()
+    expect(screen.getByText('Original first line')).toHaveAttribute('data-active', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Use manual timing' }))
+    expect(screen.getByRole('button', { name: 'Follow browser timing' })).toBeDisabled()
+    api.tabs.sendMessage.mockImplementation(async () => mediaPacket({ ...media, position: 2 }, { revision: 200 }))
+    await advance(2300)
+    expect(within(active()).getByText('Manual timing', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Follow browser timing' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
+    expect(within(active()).getByText('Following browser playback')).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
 })
