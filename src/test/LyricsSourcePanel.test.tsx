@@ -56,7 +56,8 @@ describe('LyricsSourcePanel explicit LRCLIB review', () => {
     }))
     expect(searchLyrics).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('heading', { name: 'Replace active lyrics?' })).not.toBeInTheDocument()
-    expect(searchButton()).toHaveFocus()
+    // The App now focuses the loaded workspace; confirmation must not refocus Search.
+    expect(searchButton()).not.toHaveFocus()
   })
 
   it('allows choosing a specific result from multiple versions and loads only that result', async () => {
@@ -213,7 +214,7 @@ describe('LyricsSourcePanel explicit LRCLIB review', () => {
     expect(screen.getByLabelText('Timed LRC text')).toHaveFocus()
     fireEvent.change(screen.getByLabelText('Timed LRC text'), { target: { value: '[00:00.00]My local original line' } })
     fireEvent.click(screen.getByRole('button', { name: 'Load pasted text' }))
-    await waitFor(() => expect(loaded).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'paste-text' })))
+    await waitFor(() => expect(loaded).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'paste-text' }), true))
     await act(async () => old.resolve([result]))
     expect(loaded).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
@@ -233,7 +234,7 @@ describe('LyricsSourcePanel explicit LRCLIB review', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load local file' }))
     await waitFor(() => expect(onLoaded).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       sourceId: 'lrc-file', lines: [expect.objectContaining({ text: 'My file lyric' })],
-    })))
+    }), true))
   })
 
   it('rejects invalid duration without searching and allows a missing duration', async () => {

@@ -1,3 +1,4 @@
+import { announceWorkspaceNavigation, revealContent } from '../shared/ui/workspace-navigation'
 import { prepareReadableText } from '../domain/romanization/romanization-display'
 import { BrowserPlaybackClock } from '../domain/now-playing/playback-clock'
 import { BrowserExtensionSource, type BrowserExtensionStatus } from '../domain/now-playing/browser-extension-source'
@@ -58,14 +59,22 @@ export function App() {
   const [extensionStatus, setExtensionStatus] = useState<BrowserExtensionStatus>(() => extensionSource.getStatus())
   const [sourceOpen, setSourceOpen] = useState(false)
   const [sourceAttention, setSourceAttention] = useState<string>()
+  const revealLoadedLyrics = useRef(false)
+  useEffect(() => {
+    if (!revealLoadedLyrics.current) return
+    revealLoadedLyrics.current = false
+    announceWorkspaceNavigation()
+    revealContent(document.getElementById('active-lyrics'))
+  }, [lyricsDocument])
   const sourceTools = useRef<HTMLDetailsElement>(null)
   const connectionTools = useRef<HTMLDetailsElement>(null)
   const comparisonTools = useRef<HTMLDetailsElement>(null)
   const openTool = (tool: HTMLDetailsElement | null) => {
     if (!tool) return
+    announceWorkspaceNavigation()
     tool.open = true
     if (tool === sourceTools.current) setSourceOpen(true)
-    tool.querySelector('summary')?.focus()
+    revealContent(tool.querySelector('summary'))
   }
   const connectionLabel = extensionSelected ? extensionStatusLabels[extensionStatus.status]
     : companionStatus.media?.sourceApplication === 'ChorusGlyph Demo Mode' ? 'Demo · not connected'
@@ -338,7 +347,7 @@ export function App() {
           />
         </div>
         <aside className="workspace-tools" aria-label="Secondary tools">
-          <details ref={sourceTools} onToggle={event => setSourceOpen(event.currentTarget.open)} className="tool-disclosure" id="lyric-source-tools">
+          <details ref={sourceTools} onToggle={event => setSourceOpen(event.currentTarget.open)} onClickCapture={() => announceWorkspaceNavigation()} className="tool-disclosure" id="lyric-source-tools">
             <summary>Lyric sources</summary>
             <LyricsSourcePanel
               onAttentionChange={setSourceAttention}
@@ -346,7 +355,8 @@ export function App() {
               searchPrefill={suggestionState.preparedSearch}
               candidateSearchActive={Boolean(suggestionState.preparedSearch)}
               onCandidateSearchCancel={() => dispatchSuggestion({ type: 'cancel-import-search' })}
-              onLoaded={(document) => {
+              onLoaded={(document, reveal = true) => {
+                revealLoadedLyrics.current = reveal
                 playbackClock.documentChanged(document)
                 setLyricsDocument(document)
                 setRomanizedLines({})
@@ -359,7 +369,7 @@ export function App() {
               }}
             />
           </details>
-          <details ref={connectionTools} className="tool-disclosure" id="connection-tools">
+          <details ref={connectionTools} onClickCapture={() => announceWorkspaceNavigation()} className="tool-disclosure" id="connection-tools">
             <summary>Song connection <span className="tool-status">{connectionLabel}</span></summary>
             <WindowsCompanionPanel
               source={windowsCompanionSource}
@@ -378,7 +388,7 @@ export function App() {
               onImportSearch={(candidateId) => { openTool(sourceTools.current); dispatchSuggestion({ type: 'request-import-search', candidateId }) }}
             />}
           </details>
-          <details ref={comparisonTools} className="tool-disclosure" id="comparison-tools">
+          <details ref={comparisonTools} onClickCapture={() => announceWorkspaceNavigation()} className="tool-disclosure" id="comparison-tools">
             <summary>Provider comparison</summary>
             <ProviderComparison providers={romanizerRegistry.providers} cache={romanizationCache} />
           </details>

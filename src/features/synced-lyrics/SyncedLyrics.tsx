@@ -1,3 +1,4 @@
+import { useActiveLineFollow } from './use-active-line-follow'
 import { browserTimingPresentation } from './browser-timing-presentation'
 import type { BrowserExtensionStatus } from '../../domain/now-playing/browser-extension-source'
 import { displayRomanization } from '../../domain/romanization/romanization-display'
@@ -129,6 +130,7 @@ export function SyncedLyrics({
   const displayTime = external ? view?.position : currentTime
   const timed = document ? hasTimedLyrics(document) : lines.length > 0 && lines.every(line => Number.isFinite(line.startTime))
   const activeLineId = timed && displayTime !== undefined ? getActiveLineId(lines, displayTime, timingOffset) : undefined
+  const lineFollow = useActiveLineFollow(document ?? lines, activeLineId, timed, Boolean(editingLineId))
   const timing = browserTimingPresentation(timed, browserStatus, view)
   const associatedTitle = view?.following ? playbackClock?.getAssociatedTitle() : undefined
   const detectedTitle = !view?.following && browserStatus?.status === 'song-detected' && browserStatus.media?.sourceSite === 'youtube' ? browserStatus.media.title : undefined
@@ -242,6 +244,11 @@ export function SyncedLyrics({
           </select></label>
         </div>
       </div>
+      <div hidden={!lines.length} className="line-follow-controls" ref={lineFollow.controls}>
+        <label><input type="checkbox" checked={lineFollow.enabled} disabled={!timed} aria-describedby="line-follow-help" onChange={event => lineFollow.toggle(event.target.checked)} /> Follow active line</label>
+        <span id="line-follow-help">{!timed ? 'Unavailable for untimed lyrics.' : 'Scrolls lyrics as playback advances.'}</span>
+        {lineFollow.paused && <><span role="status">{lineFollow.paused}</span><button type="button" onClick={lineFollow.resume}>Resume following</button></>}
+      </div>
       <details hidden={!lines.length} className="reading-settings">
         <summary>Timing &amp; reading settings</summary>
         <div className="settings-content">
@@ -302,7 +309,7 @@ export function SyncedLyrics({
           const raw = providerRomanizedLines[line.id] ?? (editedLines[line.id] ? undefined : romanizedLines[line.id])
           const reading = readingDisplay === 'raw' ? raw ?? romanizedLines[line.id] : editedLines[line.id] ? romanizedLines[line.id] : displayRomanization(raw, readableLines[line.id])
           return (
-            <div key={line.id}>
+            <div key={line.id} ref={element => { if (element) lineFollow.rows.current.set(line.id, element); else lineFollow.rows.current.delete(line.id) }}>
               <p
                 className={`lyric-line ${
                 isActive

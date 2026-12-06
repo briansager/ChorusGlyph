@@ -1,3 +1,4 @@
+import { announceWorkspaceNavigation, revealContent } from '../../shared/ui/workspace-navigation'
 import { useEffect, useRef } from 'react'
 import type { LyricsDocument } from '../../domain/lyrics/lyrics-types'
 import { Icon } from '../../shared/ui/Icon'
@@ -22,7 +23,12 @@ function RecordDetails({ item }: { item: ReviewedLyricResult }) {
 
 function Preview({ item }: { item: ReviewedLyricResult }) {
   return <details className="result-preview">
-    <summary>Preview details</summary>
+    <summary onClick={event => {
+      const details = event.currentTarget.parentElement as HTMLDetailsElement
+      if (details.open) return
+      announceWorkspaceNavigation()
+      requestAnimationFrame(() => { if (details.open) revealContent(details.querySelector('pre'), false) })
+    }}>Preview details</summary>
     <p className="helper">Preview only. Your active lyrics remain unchanged.</p>
     <pre>{item.record.syncedLyrics?.trim() || item.record.plainLyrics?.trim() || 'No lyric text returned.'}</pre>
   </details>
@@ -42,8 +48,8 @@ export function LrclibResultReview({ review, selectedKey, activeDocument, onSele
   const previousSelected = useRef<string | undefined>(undefined)
   const selected = review.results.find((item) => item.key === selectedKey)
   useEffect(() => {
-    if (selected) headingRef.current?.focus()
-    else if (previousSelected.current) selectRefs.current.get(previousSelected.current)?.focus()
+    if (selected) { announceWorkspaceNavigation(); revealContent(headingRef.current, true, headingRef.current?.parentElement) }
+    else if (previousSelected.current) revealContent(selectRefs.current.get(previousSelected.current) ?? null)
     previousSelected.current = selected?.key
   }, [selected?.key])
 

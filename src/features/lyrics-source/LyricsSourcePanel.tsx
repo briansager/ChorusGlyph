@@ -1,3 +1,4 @@
+import { announceWorkspaceNavigation, isContentOpen, revealContent, watchRevealIntent } from '../../shared/ui/workspace-navigation'
 import { Icon } from '../../shared/ui/Icon'
 import { useEffect, useRef, useState } from 'react'
 import type { LyricsDocument } from '../../domain/lyrics/lyrics-types'
@@ -11,7 +12,7 @@ import { reviewLyricResults, type LyricSearchReview } from './lrclib-result-revi
 
 type LyricsSourcePanelProps = {
   onAttentionChange?: (message: string | undefined) => void
-  onLoaded: (document: LyricsDocument) => void
+  onLoaded: (document: LyricsDocument, reveal?: boolean) => void
   activeDocument?: LyricsDocument
   searchPrefill?: LyricMatchReference
   candidateSearchActive?: boolean
@@ -43,9 +44,35 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
   const titleInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const searchOutcome = useRef<HTMLDivElement>(null)
+  const localError = useRef<HTMLParagraphElement>(null)
+  const revealTicket = useRef<ReturnType<typeof watchRevealIntent> | undefined>(undefined)
+  const pendingReveal = useRef<'search' | 'local' | undefined>(undefined)
+  const [revealRequest, setRevealRequest] = useState(0)
+  const startReveal = (target: 'search' | 'local') => {
+    revealTicket.current?.cancel()
+    announceWorkspaceNavigation()
+    revealTicket.current = watchRevealIntent()
+    pendingReveal.current = target
+    setRevealRequest(value => value + 1)
+  }
+  useEffect(() => {
+    const target = pendingReveal.current
+    if (!target || (target === 'search' ? isLrclibLoading || (!review && !lrclibError) : isLoading || !error)) return
+    const allowed = revealTicket.current?.finish()
+    revealTicket.current = undefined
+    pendingReveal.current = undefined
+    if (allowed) {
+      const element = target === 'search' ? searchOutcome.current?.querySelector<HTMLElement>('h3, [role="alert"]') : localError.current
+      if (element) { element.tabIndex = -1; revealContent(element, true, target === 'search' ? searchOutcome.current : element) }
+    }
+  }, [review, lrclibError, error, isLrclibLoading, isLoading, revealRequest])
   const searchRunRef = useRef(0)
   const focusPreparedSearch = useRef(false)
   const invalidateReview = () => {
+    revealTicket.current?.cancel()
+    revealTicket.current = undefined
+    pendingReveal.current = undefined
     searchRunRef.current += 1
     setIsLrclibLoading(false)
     setSearchAttempts([])
@@ -69,14 +96,19 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
       focusPreparedSearch.current = false
     }
   })
-  useEffect(() => () => { searchRunRef.current += 1 }, [])
+  useEffect(() => () => { searchRunRef.current += 1; revealTicket.current?.cancel() }, [])
 
   const loadDocument = async (load: () => Promise<LyricsDocument>) => {
     invalidateReview()
     setError(undefined)
+    startReveal('local')
     setIsLoading(true)
     try {
-      onLoaded(await load())
+      const loaded = await load()
+      const reveal = Boolean(revealTicket.current?.finish()) && Boolean(pasteInputRef.current && isContentOpen(pasteInputRef.current))
+      revealTicket.current = undefined
+      pendingReveal.current = undefined
+      onLoaded(loaded, reveal)
       setPastedText('')
       setSelectedFile(undefined)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -87,6 +119,7 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
   const lookupLrclib = async () => {
     if (isLoading || isLrclibLoading) return
     invalidateReview()
+    startReveal('search')
     const searchRun = searchRunRef.current
     const duration = lrclibDuration.trim() ? Number(lrclibDuration) : undefined
     const searchPlan = buildLrclibSearchPlan(lrclibTitle, lrclibArtist)
@@ -126,7 +159,6 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
     onLoaded(chosen.document)
     invalidateReview()
     setLrclibStatus('Loaded ' + (chosen.document.title || 'track') + ' by ' + (chosen.document.artist || 'unknown artist') + ' from LRCLIB.')
-    focusPreparedSearch.current = true
   }
   const cancelReview = () => {
     invalidateReview()
@@ -270,6 +302,7 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
           <p>Search text used:</p>
           <ol>{searchAttempts.map((query, index) => <li key={index}>{query.trackName}{query.artistName ? ' · Artist: ' + query.artistName : ' · Without artist constraint'}</li>)}</ol>
         </div>}
+        <div ref={searchOutcome} className="search-outcome">
         {review && <LrclibResultReview review={review} selectedKey={selectedKey} activeDocument={activeDocument} onSelect={setSelectedKey} onConfirm={confirmSelection} />}
         {(review || isLrclibLoading || lrclibError) && <div className="review-actions">
           <div className="action-row">
@@ -282,10 +315,11 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
         </div>}
         {lrclibStatus && <p className="helper" role="status">{lrclibStatus}</p>}
         {lrclibError && <p id="lrclib-error" className="mt-3 text-sm text-red-200" role="alert"><Icon name="error" /> {lrclibError}</p>}
+        </div>
       </div>
 
       {error && (
-        <p id="local-load-error" role="alert" className="mt-4 rounded-lg border border-red-400/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">
+        <p ref={localError} tabIndex={-1} id="local-load-error" role="alert" className="mt-4 rounded-lg border border-red-400/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">
           <Icon name="error" /> {error}
         </p>
       )}
