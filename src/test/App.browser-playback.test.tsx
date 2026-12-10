@@ -35,10 +35,13 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
   beforeEach(() => {
     vi.useFakeTimers(); fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
     api = fakeChrome(); const win = fakeWindow(); transport.windowRef = win.windowRef
-    let revision = 0
+    let revision = 0, instance = 0, identity = youtubePlaying.mediaIdentity
     media = { ...youtubePlaying, position: 0 }
-    api.tabs.query.mockImplementation(async q => q.url ? [{ id: 1, url: youtubeUrl }] : [{ id: 99, url: APP_ORIGIN }])
-    api.tabs.sendMessage.mockImplementation(async () => mediaPacket(media, { revision: ++revision }))
+    api.tabs.query.mockImplementation(async q => q.url ? [{ id: 1, url: 'https://www.youtube.com/watch?v=' + media.mediaIdentity.slice('youtube:'.length) }] : [{ id: 99, url: APP_ORIGIN }])
+    api.tabs.sendMessage.mockImplementation(async () => {
+      if (media.mediaIdentity !== identity) { instance++; identity = media.mediaIdentity }
+      return mediaPacket(media, { revision: ++revision, session: instance ? 'fixture-media-' + instance : 'fixture-session' })
+    })
     const bg = installBackground(api), disposeBridge = installChorusBridge(api, win.windowRef)
     api.runtime.sendMessage.mockImplementation(message => new Promise(resolve => {
       bg.onMessage(message, { id: api.runtime.id, frameId: 0, tab: { id: 99 }, url: APP_ORIGIN }, resolve)
@@ -63,7 +66,7 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
     await advance(500)
     expect(screen.getByLabelText('Current timer position')).toHaveTextContent(position!)
     media = { ...changedSong, position: 0 }; await advance(2000)
-    expect(within(active()).getByText(/New browser media has no bound lyric document/)).toBeInTheDocument()
+    expect(within(active()).getByText('Timing association ended')).toBeInTheDocument()
     expect(screen.getByText('Original second line')).toHaveAttribute('data-active', 'false')
     expect(screen.getByText('Original first line')).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
@@ -203,6 +206,30 @@ describe('browser metadata → worker → bridge → adapter → workspace clock
       expect(screen.getByLabelText('Offset (seconds)')).toHaveValue(0.5)
       expect(romanize).toHaveBeenCalledTimes(1); expect(fetchMock).not.toHaveBeenCalled()
     } finally { romanize.mockRestore() }
+  })
+  it('keeps the followed tab paused when a competing tab plays or gains focus, without moving UI focus or scrolling', async () => {
+    let counter = 100
+    api.tabs.query.mockImplementation(async query => query.url ? [
+      { id: 1, url: youtubeUrl, active: false },
+      { id: 2, url: youtubeUrl.replace('DemoVideo01','DemoVideo02'), active: true },
+    ] : [{ id: 99, url: APP_ORIGIN }])
+    let other = { ...changedSong, playbackState: 'paused' as 'paused' | 'playing', position: 60 }
+    api.tabs.sendMessage.mockImplementation(async id => mediaPacket(id === 1 ? media : other, { session: id === 1 ? 'primary-tab' : 'other-tab', revision: ++counter }))
+    render(<App />); await paste(); await connect()
+    fireEvent.click(screen.getByRole('button', { name: 'Follow browser timing' }))
+    const display = screen.getByLabelText('Active lyrics reading display'); display.focus()
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    try {
+      media = { ...media, playbackState: 'paused', advancing: false, position: 0.75 }
+      other = { ...other, playbackState: 'playing' }
+      await advance(2500)
+      expect(within(active()).getByText('Playback paused')).toBeInTheDocument()
+      expect(within(active()).getByText('Associated YouTube: ' + youtubePlaying.title)).toBeInTheDocument()
+      expect(screen.getByText('Original first line')).toHaveAttribute('data-active', 'true')
+      expect(screen.getByLabelText('Current timer position')).toHaveTextContent('0.75s')
+      expect(display).toHaveFocus(); expect(scroll).not.toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled()
+      expect(screen.getByRole('checkbox', { name: 'Follow active line' })).not.toBeChecked()
+    } finally { scroll.mockRestore() }
   })
   it('expires repeated cached samples, disables stale follow, and requires a new explicit action after Manual recovery', async () => {
     render(<App />); await paste(); await connect()

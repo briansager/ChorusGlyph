@@ -20,6 +20,7 @@ export class BrowserExtensionSource implements NowPlayingSource {
   private interval?: ReturnType<typeof setInterval>
   private worker?: string
   private revision = -1
+  private selectedSession?: string
   constructor(private readonly windowRef: Window = window, private readonly now = () => Date.now()) {}
   getState(): NowPlayingState {
     const media = this.status.media
@@ -63,7 +64,7 @@ export class BrowserExtensionSource implements NowPlayingSource {
     this.timeout = undefined; this.interval = undefined; this.pending = undefined
     if (this.listening) this.windowRef.removeEventListener('message', this.receive)
     this.listening = false
-    this.worker = undefined; this.revision = -1
+    this.worker = undefined; this.revision = -1; this.selectedSession = undefined
     this.status = { status: this.installed ? 'installed-disconnected' : 'not-installed' }
   }
   dispose() { this.stop(); this.listeners.clear(); this.statusListeners.clear() }
@@ -76,7 +77,7 @@ export class BrowserExtensionSource implements NowPlayingSource {
       this.pending = undefined
       this.update({ status: this.installed ? 'installed-disconnected' : 'not-installed' })
     }, 1800)
-    this.windowRef.postMessage({ channel: EXTENSION_CHANNEL, version: 2, direction: 'to-extension', type, requestId } satisfies BridgeRequest, this.windowRef.location.origin)
+    this.windowRef.postMessage({ channel: EXTENSION_CHANNEL, version: 2, direction: 'to-extension', type, requestId, ...(type === 'snapshot' && this.selectedSession ? { session: this.selectedSession } : {}) } satisfies BridgeRequest, this.windowRef.location.origin)
   }
   private receive = (event: MessageEvent) => {
     if (event.source !== this.windowRef || event.origin !== this.windowRef.location.origin ||
@@ -87,6 +88,13 @@ export class BrowserExtensionSource implements NowPlayingSource {
     this.installed = true; this.pending = undefined
     if (this.timeout !== undefined) clearTimeout(this.timeout)
     this.timeout = undefined
-    this.update(this.connected ? { status: response.status, ...(response.media ? { media: { ...response.media }, sample: response.sample ? { ...response.sample } : undefined } : {}) } : { status: 'installed-disconnected' })
+    if (!this.connected) { this.update({ status: 'installed-disconnected' }); return }
+    if (response.media && (response.media.sourceSite !== 'youtube' || (this.selectedSession && response.sample?.session !== this.selectedSession))) {
+      this.selectedSession = undefined
+      this.update({ status: response.media.sourceSite !== 'youtube' ? 'unsupported-page' : 'no-media' })
+      return
+    }
+    this.selectedSession = response.sample?.session
+    this.update({ status: response.status, ...(response.media ? { media: { ...response.media }, sample: response.sample ? { ...response.sample } : undefined } : {}) })
   }
 }

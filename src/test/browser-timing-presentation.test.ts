@@ -22,6 +22,11 @@ describe('browser timing presentation', () => {
     expect(browserFollowAvailability(true, { ...fresh, media: { ...youtubePlaying, sourceSite: 'spotify' } }, now)).toMatchObject({ canFollow: false, help: expect.stringContaining('Spotify timing is not supported') })
     expect(browserFollowAvailability(true, fresh, now).help).toContain('Detected song only')
   })
+  it('explains multi-tab ambiguity beside the lyrics and never enables Follow for it', () => {
+    const status = browserTimingPresentation(true, { status: 'selection-required' }, { status: 'Manual timing', following: false }, now)
+    expect(status).toMatchObject({ label: 'Manual timing', canFollow: false, recovery: 'connection' })
+    expect(status.help).toContain('Play only the intended YouTube tab')
+  })
   it.each([
     ['Synced', 'Following browser playback'], ['Paused', 'Playback paused'],
     ['Waiting for position', 'Waiting for fresh playback data'], ['Stale media data', 'Waiting for fresh playback data'],

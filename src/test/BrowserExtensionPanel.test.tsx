@@ -31,6 +31,17 @@ describe('optional extension source controls', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Song detected')
     source.dispose()
   })
+  it('distinguishes connected ambiguity from detected media without guessing or connecting automatically', () => {
+    const source = new BrowserExtensionSource(fakeWindow().windowRef)
+    const connect = vi.spyOn(source, 'connect').mockImplementation(() => {})
+    render(<BrowserExtensionPanel source={source} status={{ status: 'selection-required' }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Connected · Choose a YouTube tab')
+    expect(screen.getByText(/Play only the intended YouTube tab/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Disconnect extension' })).toBeEnabled()
+    expect(connect).not.toHaveBeenCalled()
+    expect(screen.queryByText(youtubePlaying.title)).not.toBeInTheDocument()
+    source.dispose()
+  })
   it('adds a third radio without contacting the Windows companion or changing the Manual default', () => {
     const fetchFn = vi.fn<typeof fetch>(), choose = vi.fn()
     render(<WindowsCompanionPanel source={new WindowsCompanionSource({ fetchFn })} browserExtension={{ selected: false, onSelect: choose, panel: null }} />)

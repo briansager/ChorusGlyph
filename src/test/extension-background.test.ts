@@ -15,7 +15,7 @@ describe('extension background service worker', () => {
     const snapshot = await background.snapshot()
     expect(snapshot).toMatchObject({ status: 'song-detected', media: youtubePlaying })
     expect(api.tabs.query.mock.calls[0][0]).toEqual({ url: ['https://www.youtube.com/*','https://open.spotify.com/*'] })
-    expect(api.tabs.sendMessage).toHaveBeenCalledExactlyOnceWith(1, { type: 'sample', version: 2 })
+    expect(api.tabs.sendMessage).toHaveBeenCalledExactlyOnceWith(1, { type: 'sample', version: 2 }, { frameId: 0 })
   })
   it('rejects sender spoofing, subframes, unexpected commands and disallowed app origins', () => {
     const api = configured(), bg = createBackground(api), respond = vi.fn()
@@ -33,34 +33,36 @@ describe('extension background service worker', () => {
     expect(bg.onMessage({ type: 'snapshot', version: 2 }, { id: api.runtime.id, frameId: 0, tab: { id: 99 }, url: APP_ORIGIN }, respond)).toBe(true)
     await vi.waitFor(() => expect(respond).toHaveBeenCalledWith(expect.objectContaining({ status: 'song-detected' })))
   })
-  it('rejects old revisions and stale metadata, while accepting song/position changes and SPA navigation in the same session', () => {
+  it('rejects old revisions and stale metadata, while requiring a new media instance after SPA navigation', () => {
     const api = configured(), bg = createBackground(api), tab = { id: 1, url: youtubeUrl }
     expect(bg.accept(mediaPacket(youtubePlaying), tab)).toBe(true)
     expect(bg.accept(mediaPacket(positionOnly), tab)).toBe(false)
     expect(bg.accept(mediaPacket(positionOnly, { revision: 2 }), tab)).toBe(true)
     bg.updated(1, { url: youtubeUrl.replace('DemoVideo01','DemoVideo02') })
-    expect(bg.accept(mediaPacket(changedSong, { revision: 3 }), tab)).toBe(true)
+    expect(bg.accept(mediaPacket(changedSong, { session: 'spa-media', revision: 1 }), { ...tab, url: youtubeUrl.replace('DemoVideo01','DemoVideo02') })).toBe(true)
     expect(bg.accept(mediaPacket(changedSong, { revision: 4, observedAt: Date.now() - 16000 }), tab)).toBe(false)
     expect(bg.accept(mediaPacket({ ...youtubePlaying, sourceSite: 'spotify' }), tab)).toBe(false)
   })
-  it('retires the old session only after accepting a replacement session and recovers after worker restart', async () => {
+  it('retires the old session at navigation and recovers a new document after worker restart', async () => {
     const api = configured(), bg = createBackground(api), tab = { id: 1, url: youtubeUrl }
     bg.accept(mediaPacket(youtubePlaying), tab)
     bg.updated(1, { status: 'loading' })
-    expect(bg.accept(mediaPacket(youtubePlaying, { revision: 2 }), tab)).toBe(true)
-    expect(bg.accept(mediaPacket(changedSong, { session: 'new-document', revision: 1 }), tab)).toBe(true)
+    expect(bg.accept(mediaPacket(youtubePlaying, { revision: 2 }), tab)).toBe(false)
+    bg.updated(1, { status: 'complete' })
+    expect(bg.accept(mediaPacket(youtubePlaying, { session: 'new-document', revision: 1 }), tab)).toBe(true)
     expect(bg.accept(mediaPacket(youtubePlaying, { revision: 3 }), tab)).toBe(false)
     const restarted = createBackground(api)
     expect((await restarted.snapshot()).status).toBe('song-detected')
   })
-  it('delivers a higher revision from the same live session through the bridge to the frontend after loading', async () => {
+  it('delivers a replacement media session only after ending the pinned source on reload', async () => {
     vi.useFakeTimers()
     const api = configured(), win = fakeWindow(), bg = installBackground(api)
     const source = new BrowserExtensionSource(win.windowRef)
     const disposeBridge = installChorusBridge(api, win.windowRef)
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     let revision = 1
-    api.tabs.sendMessage.mockImplementation(async () => mediaPacket(revision === 1 ? youtubePlaying : changedSong, { revision }))
+    api.tabs.query.mockImplementation(async query => query.url ? [{ id: 1, url: revision === 1 ? youtubeUrl : youtubeUrl.replace('DemoVideo01','DemoVideo02'), status: 'complete' }] : [{ id: 99, url: APP_ORIGIN }])
+    api.tabs.sendMessage.mockImplementation(async () => mediaPacket(revision === 1 ? youtubePlaying : changedSong, { revision, session: revision === 1 ? 'fixture-session' : 'replacement-media' }))
     api.runtime.sendMessage.mockImplementation((message) => new Promise((resolve) => {
       bg.onMessage(message, { id: api.runtime.id, frameId: 0, tab: { id: 99 }, url: APP_ORIGIN }, resolve)
     }))
@@ -74,7 +76,9 @@ describe('extension background service worker', () => {
       for (const listener of api.tabs.onUpdated.listeners) listener(1, { status: 'loading' }, { id: 1, url: youtubeUrl })
       revision = 2
       await vi.advanceTimersByTimeAsync(2500)
-      expect(source.getStatus()).toMatchObject({ status: 'song-detected', media: changedSong, sample: { session: 'fixture-session', revision: 2 } })
+      expect(source.getStatus().status).toBe('no-media')
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(source.getStatus()).toMatchObject({ status: 'song-detected', media: changedSong, sample: { session: 'replacement-media', revision: 2 } })
       expect(delivered).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'song-detected', media: changedSong, sample: expect.objectContaining({ revision: 2 }) }))
       expect(fetchMock).not.toHaveBeenCalled()
     } finally {
@@ -92,7 +96,8 @@ describe('extension background service worker', () => {
     resolve(mediaPacket(youtubePlaying, { revision: 2 }))
     expect((await pending).status).toBe('no-media')
     expect(bg.accept(mediaPacket(youtubePlaying), tab)).toBe(false)
-    expect(bg.accept(mediaPacket(changedSong, { revision: 3 }), tab)).toBe(true)
+    bg.updated(1, { status: 'complete' })
+    expect(bg.accept(mediaPacket(changedSong, { session: 'spa-media', revision: 1 }), { ...tab, url: youtubeUrl.replace('DemoVideo01','DemoVideo02') })).toBe(true)
     expect(bg.accept(mediaPacket(youtubePlaying, { revision: 2 }), tab)).toBe(false)
   })
   it('drops closed/stale tabs and reports no media or unsupported pages honestly', async () => {
@@ -128,7 +133,7 @@ describe('extension background service worker', () => {
     expect(bg.accept(mediaPacket(positionOnly, { revision: 10 }), { id: 1, url: youtubeUrl })).toBe(true)
     bg.updated(1, { url: youtubeUrl.replace('DemoVideo01','DemoVideo02') })
     expect(bg.accept(mediaPacket(youtubePlaying, { revision: 9 }), { id: 1, url: youtubeUrl })).toBe(false)
-    expect(bg.accept(mediaPacket(changedSong, { revision: 11 }), { id: 1, url: youtubeUrl })).toBe(true)
+    expect(bg.accept(mediaPacket(changedSong, { session: 'new-spa', revision: 1 }), { id: 1, url: youtubeUrl.replace('DemoVideo01','DemoVideo02') })).toBe(true)
   })
 
   it('does not relabel a cached media sample as a newly observed position', async () => {

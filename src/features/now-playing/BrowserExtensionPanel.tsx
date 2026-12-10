@@ -2,9 +2,10 @@ import type { BrowserExtensionSource, BrowserExtensionStatus } from '../../domai
 export const extensionStatusLabels = {
   'not-installed': 'Extension not installed',
   'installed-disconnected': 'Extension installed but disconnected',
-  'no-media': 'No supported media detected',
-  'song-detected': 'Song detected',
-  'unsupported-page': 'Unsupported page',
+  'no-media': 'Connected · No supported media detected',
+  'song-detected': 'Connected · Song detected',
+  'unsupported-page': 'Connected · Unsupported page',
+  'selection-required': 'Connected · Choose a YouTube tab',
 }
 export function BrowserExtensionPanel({ source, status }: { source: BrowserExtensionSource; status: BrowserExtensionStatus }) {
   const disconnected = status.status === 'not-installed' || status.status === 'installed-disconnected'
@@ -13,8 +14,9 @@ export function BrowserExtensionPanel({ source, status }: { source: BrowserExten
     <p className="helper" role="status">{extensionStatusLabels[status.status]}</p>
     {status.status === 'not-installed' && <p className="helper">No extension response. Install or enable it and refresh this tab. A disabled extension or blocked site access can also prevent detection.</p>}
     {status.status === 'installed-disconnected' && <p className="helper">Choose Connect extension to read supported browser-tab metadata. After extension reloads, refresh this page and the media tabs.</p>}
-    {status.status === 'no-media' && <p className="helper">Open a supported player. Unavailable or unrecognized player controls are treated as no media, without guessing.</p>}
+    {status.status === 'no-media' && <p className="helper">Open a YouTube watch page and wait for playback data. If detection stays unavailable after an extension reload, refresh YouTube and ChorusGlyph.</p>}
     {status.status === 'unsupported-page' && <p className="helper">Use a YouTube watch page. Spotify timing, Shorts, embedded players and other sites are unsupported.</p>}
+    {status.status === 'selection-required' && <p className="helper">Play only the intended YouTube tab, or close extra tabs. Detection resumes when one source is clear.</p>}
     {status.media && <div className="mt-3">
       <p>{status.media.title}</p>
       {status.media.artist && <p className="helper">{status.media.sourceSite === 'youtube' ? 'Channel' : 'Artist'}: {status.media.artist}</p>}
@@ -23,6 +25,7 @@ export function BrowserExtensionPanel({ source, status }: { source: BrowserExten
     </div>}
     <details className="help-disclosure"><summary>Supported players and privacy</summary>
     <p className="helper">Browser timing supports YouTube watch pages. Spotify Web timing is not supported. No Spotify desktop, VLC, games, or other Windows applications.</p>
+    <p className="helper">The detected YouTube source stays selected while valid, even when paused. To choose another, disconnect and reconnect with only that tab playing. Reconnecting does not follow lyrics automatically.</p>
     <p className="helper">Metadata stays in memory. Detection never searches LRCLIB or replaces active lyrics. In Active lyrics, choose Follow browser timing to associate the loaded lyrics with this media.</p>
     </details>
     <div className="action-row">

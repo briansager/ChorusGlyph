@@ -23,7 +23,7 @@ export type BrowserMedia = {
   mediaIdentity: string
 }
 export type MediaStatus = 'song-detected' | 'no-media' | 'unsupported-page'
-export type ExtensionStatus = MediaStatus | 'not-installed' | 'installed-disconnected'
+export type ExtensionStatus = MediaStatus | 'not-installed' | 'installed-disconnected' | 'selection-required'
 export type MediaPacket = {
   type: 'media-update'
   version: 2
@@ -39,6 +39,7 @@ export type BridgeRequest = {
   direction: 'to-extension'
   type: 'probe' | 'snapshot'
   requestId: string
+  session?: string
 }
 export type BrowserSample = Pick<MediaPacket, 'session' | 'revision' | 'observedAt'>
 export type BridgeResponse = {
@@ -61,8 +62,15 @@ export function mediaSite(url: string): BrowserMedia['sourceSite'] | undefined {
   const origin = originOf(url)
   return origin === MEDIA_ORIGINS[0] ? 'youtube' : origin === MEDIA_ORIGINS[1] ? 'spotify' : undefined
 }
+export function youtubeMediaIdentity(href: string): string | undefined {
+  try {
+    const url = new URL(href), id = url.searchParams.get('v')
+    return mediaSite(href) === 'youtube' && url.pathname === '/watch' && id && /^[A-Za-z0-9_-]{11}$/.test(id) ? 'youtube:' + id : undefined
+  } catch { return undefined }
+}
 const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0 && value.length <= 300 && !/[\u0000-\u001f\u007f]/u.test(value)
 const identifier = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,160}$/.test(value)
+export const validSourceSession = identifier
 const counter = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0
 const seconds = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 86_400
 export const fresh = (value: unknown, now: number) => typeof value === 'number' && Number.isFinite(value) && value <= now + 5000 && value >= now - MAX_METADATA_AGE_MS
@@ -83,15 +91,16 @@ export function validMediaPacket(value: unknown, now: number): value is MediaPac
     (value.status === 'song-detected' ? validBrowserMedia(value.media) : value.media === undefined)
 }
 export function validBridgeRequest(value: unknown): value is BridgeRequest {
-  return isRecord(value) && onlyKeys(value, ['channel','version','direction','type','requestId']) &&
+  return isRecord(value) && onlyKeys(value, ['channel','version','direction','type','requestId','session']) &&
     value.channel === EXTENSION_CHANNEL && value.version === EXTENSION_VERSION && value.direction === 'to-extension' &&
-    ['probe','snapshot'].includes(String(value.type)) && identifier(value.requestId)
+    ['probe','snapshot'].includes(String(value.type)) && identifier(value.requestId) &&
+    (value.session === undefined || (value.type === 'snapshot' && identifier(value.session)))
 }
 export function validBridgeResponse(value: unknown, now: number): value is BridgeResponse {
   return isRecord(value) && onlyKeys(value, ['channel','version','direction','requestId','workerSession','revision','observedAt','status','media','sample']) &&
     value.channel === EXTENSION_CHANNEL && value.version === EXTENSION_VERSION && value.direction === 'to-page' &&
     identifier(value.requestId) && identifier(value.workerSession) && counter(value.revision) && fresh(value.observedAt, now) &&
-    ['installed-disconnected','song-detected','no-media','unsupported-page'].includes(String(value.status)) &&
+    ['installed-disconnected','song-detected','no-media','unsupported-page','selection-required'].includes(String(value.status)) &&
     (value.status === 'song-detected' ? validBrowserMedia(value.media) && isRecord(value.sample) &&
       onlyKeys(value.sample, ['session','revision','observedAt']) && identifier(value.sample.session) && counter(value.sample.revision) &&
       fresh(value.sample.observedAt, now) : value.media === undefined && value.sample === undefined)

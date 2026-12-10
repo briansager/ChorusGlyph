@@ -8,6 +8,7 @@ export function browserFollowAvailability(timed: boolean, browser?: BrowserExten
   if (!timed) return { canFollow: false, help: 'Untimed lyrics cannot follow browser timing.' }
   if (!browser) return { canFollow: false, help: 'Choose Browser extension in Song connection to follow YouTube.', recovery: 'connection' }
   if (browser.status === 'not-installed' || browser.status === 'installed-disconnected') return { canFollow: false, help: 'Connect the extension to follow YouTube playback.', recovery: 'connect' }
+  if (browser.status === 'selection-required') return { canFollow: false, help: 'Play only the intended YouTube tab, or close extra tabs to choose a source.', recovery: 'connection' }
   if (browser.status !== 'song-detected' || !browser.media) return { canFollow: false, help: 'Open a YouTube watch page and wait for playback data.', recovery: 'connection' }
   if (browser.media.sourceSite !== 'youtube') return { canFollow: false, help: 'Spotify timing is not supported. Use YouTube or manual timing.', recovery: 'connection' }
   const age = now - (browser.sample?.observedAt ?? NaN)
