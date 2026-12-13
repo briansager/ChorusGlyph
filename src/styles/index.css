@@ -438,13 +438,39 @@ summary {
   cursor: not-allowed;
 }
 
-/* Lyrics Stream — Hero Spotify / YouTube Music Style */
+/* Lyrics Stream — Contained Hero Spotify / YouTube Music Style */
 .lyric-rows {
-  padding: 32px 28px 36px;
+  padding: 28px 28px 36px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  min-height: 320px;
+  gap: 18px;
+  min-height: 280px;
+  max-height: clamp(280px, 48vh, 460px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 48px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.lyric-rows::-webkit-scrollbar {
+  width: 8px;
+}
+
+.lyric-rows::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lyric-rows::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.lyric-rows::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+  background-clip: content-box;
 }
 
 .lyric-row-item {
@@ -564,6 +590,22 @@ summary {
   gap: 12px;
 }
 
+.time-readout-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.time-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 34px;
+}
+
 .time-readout {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -571,6 +613,12 @@ summary {
   color: var(--text-secondary);
   min-width: 48px;
   flex-shrink: 0;
+}
+
+.time-readout-group .time-readout {
+  min-width: 44px;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .time-readout-end {
@@ -1274,7 +1322,8 @@ summary {
   .lyric-rows {
     padding: 20px 16px 24px;
     gap: 16px;
-    min-height: 240px;
+    min-height: 220px;
+    max-height: clamp(220px, 42vh, 360px);
   }
 
   .player-dock {

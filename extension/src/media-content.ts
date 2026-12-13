@@ -8,7 +8,10 @@ export function installMediaContent(api: ExtensionApi, windowRef: Window = windo
   existing?.dispose()
   let session = crypto.randomUUID(), revision = 0, stopped = false, navigating = false, awaitingMetadata = false
   let scheduled: ReturnType<typeof setTimeout> | undefined
-  const findVideo = () => windowRef.document.querySelector('#movie_player video.html5-main-video, #movie_player video')
+  const findVideo = () =>
+    windowRef.document.querySelector('#movie_player video.html5-main-video') ??
+    windowRef.document.querySelector('#movie_player video[src]') ??
+    windowRef.document.querySelector('#movie_player video')
   let href = windowRef.location.href, video = findVideo()
   let identity: string | undefined
   const rotate = () => { session = crypto.randomUUID(); revision = 0; identity = undefined }

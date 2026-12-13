@@ -65,5 +65,27 @@ describe('supported media page readers', () => {
       },
     })
   })
+  it('prefers .html5-main-video over earlier video elements, keeps advancing at readyState 2 in background tabs, and ignores ad-interrupting', () => {
+    const doc = youtubeDocument()
+    const player = doc.querySelector('#movie_player')!
+    player.innerHTML = ''
+    const decoyVideo = doc.createElement('video')
+    Object.defineProperties(decoyVideo, {
+      paused: { value: true }, ended: { value: false }, readyState: { value: 4 },
+      currentTime: { value: 0 }, duration: { value: 15 },
+    })
+    const mainVideo = doc.createElement('video')
+    mainVideo.classList.add('html5-main-video')
+    Object.defineProperties(mainVideo, {
+      paused: { value: false }, ended: { value: false }, readyState: { value: 2 },
+      currentTime: { value: 64.5 }, duration: { value: 240 },
+    })
+    player.append(decoyVideo, mainVideo)
+    expect(readMedia(doc, youtubeUrl).media).toMatchObject({
+      playbackState: 'playing', position: 64.5, duration: 240, advancing: true,
+    })
+    player.classList.add('ad-interrupting')
+    expect(readMedia(doc, youtubeUrl).status).toBe('no-media')
+  })
 
 })

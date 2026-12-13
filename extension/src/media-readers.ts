@@ -36,19 +36,23 @@ export function readMedia(document: Document, href: string): Reading {
     const id = url.searchParams.get('v')
     if (url.pathname !== '/watch' || !id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return { status: 'unsupported-page' }
     // Require the player and page identity to agree during YouTube SPA navigation.
-    const page = document.querySelector('ytd-watch-flexy[video-id], ytd-watch-grid[video-id]') ??
+    const page = document.querySelector('ytd-watch-flexy[video-id]') ??
+      document.querySelector('ytd-watch-grid[video-id]') ??
       document.querySelector('ytd-watch-flexy, ytd-watch-grid')
-    const video = document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video, #movie_player video')
+    const video = document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video') ??
+      document.querySelector<HTMLVideoElement>('#movie_player video[src]') ??
+      document.querySelector<HTMLVideoElement>('#movie_player video')
     const title = firstText(document, YOUTUBE_TITLE_SELECTORS)
     if (page?.getAttribute('video-id') !== id || !video || video.readyState < 1 || video.ended || !title ||
-        document.querySelector('#movie_player.ad-showing')) return { status: 'no-media' }
+        document.querySelector('#movie_player.ad-showing, #movie_player.ad-interrupting')) return { status: 'no-media' }
     const artist = firstText(document, YOUTUBE_CHANNEL_SELECTORS)
     const position = time(video.currentTime), duration = time(video.duration)
     return { status: 'song-detected', media: {
       title, ...(artist ? { artist } : {}), sourceSite: site, mediaIdentity: 'youtube:' + id,
       playbackState: video.paused ? 'paused' : 'playing',
       ...(Number.isFinite(video.playbackRate) && video.playbackRate > 0 && video.playbackRate <= 16 ? { playbackRate: video.playbackRate } : {}),
-      seeking: video.seeking, advancing: !video.paused && !video.seeking && video.readyState >= 3,
+      // Background YouTube tabs commonly drop readyState to HAVE_CURRENT_DATA (2) while audio continues advancing.
+      seeking: video.seeking, advancing: !video.paused && !video.seeking && video.readyState >= 2,
       ...(position !== undefined ? { position } : {}), ...(duration && duration > 0 ? { duration } : {}),
     } }
   }

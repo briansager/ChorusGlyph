@@ -131,17 +131,16 @@ export function SyncedLyrics({
   }, [playing])
 
   const [, redrawClock] = useState(0)
+  if (document) playbackClock?.documentChanged(document)
+  const view = playbackClock?.getView()
+  const external = Boolean(view && view.status !== 'Manual timing')
   useEffect(() => {
-    if (!playbackClock) return
+    if (!playbackClock || !view?.following) return
     let frame: number
     const update = () => { redrawClock(value => value + 1); frame = requestAnimationFrame(update) }
     frame = requestAnimationFrame(update)
     return () => cancelAnimationFrame(frame)
-  }, [playbackClock])
-
-  if (document) playbackClock?.documentChanged(document)
-  const view = playbackClock?.getView()
-  const external = Boolean(view && view.status !== 'Manual timing')
+  }, [playbackClock, view?.following])
   useEffect(() => {
     if (external) { timerRef.current?.pause(); setPlaying(false) }
   }, [external])
@@ -157,7 +156,10 @@ export function SyncedLyrics({
   const maxLineTime = timed && lines.length > 0
     ? Math.max(...lines.map(l => Number.isFinite(l.endTime ?? l.startTime) ? (l.endTime ?? l.startTime + 4.5) : 0))
     : 0
-  const trackDuration = Math.max(document?.duration ?? 0, maxLineTime, 18)
+  const mediaDuration = external && browserStatus?.media?.duration && Number.isFinite(browserStatus.media.duration)
+    ? browserStatus.media.duration
+    : 0
+  const trackDuration = Math.max(mediaDuration, document?.duration ?? 0, maxLineTime, 18)
 
   useEffect(() => {
     const requested = timingFocus.current
@@ -277,7 +279,7 @@ export function SyncedLyrics({
 
       {/* Hero Lyrics Stream */}
       {lines.length > 0 ? (
-        <div className="lyric-rows">
+        <div ref={lineFollow.container} className="lyric-rows">
           {lines.map((line) => {
             const isActive = line.id === activeLineId
             const raw = providerRomanizedLines[line.id] ?? (editedLines[line.id] ? undefined : romanizedLines[line.id])
@@ -392,14 +394,19 @@ export function SyncedLyrics({
       <div hidden={!lines.length} className="player-dock">
         {/* Progress Bar */}
         <div className="scrubber-row">
-          <output
-            className="time-readout"
-            aria-label="Current timer position"
-            aria-live="off"
-            role="timer"
-          >
-            {displayTime === undefined ? '—' : `${displayTime.toFixed(2)}s`}
-          </output>
+          <span className="time-readout-group">
+            {displayTime !== undefined && (
+              <span className="time-clock" aria-hidden="true">{formatClock(displayTime)}</span>
+            )}
+            <output
+              className="time-readout"
+              aria-label="Current timer position"
+              aria-live="off"
+              role="timer"
+            >
+              {displayTime === undefined ? '—' : `${displayTime.toFixed(2)}s`}
+            </output>
+          </span>
           <div
             className="progress-track"
             data-disabled={external || !timed}

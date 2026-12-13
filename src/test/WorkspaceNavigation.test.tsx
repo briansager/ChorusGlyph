@@ -221,4 +221,24 @@ describe('optional active lyric page following', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Follow active line' }))
     expect(window.scrollTo).not.toHaveBeenCalled()
   })
+  it('scrolls the contained lyric-rows viewport directly when overflowed without scrolling the page', () => {
+    const task = followSetup()
+    const container = document.querySelector('.lyric-rows') as HTMLDivElement
+    const containerScrollTo = vi.fn()
+    Object.defineProperties(container, {
+      scrollHeight: { value: 1600, configurable: true },
+      clientHeight: { value: 400, configurable: true },
+      scrollTop: { value: 0, writable: true, configurable: true },
+      scrollTo: { value: containerScrollTo, configurable: true },
+    })
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(rect(100, 400))
+    task.enable()
+    expect(containerScrollTo).toHaveBeenCalledTimes(1)
+    expect(window.scrollTo).not.toHaveBeenCalled()
+    fireEvent(container, new Event('scrollend'))
+    fireEvent.scroll(container)
+    task.seek(1)
+    expect(screen.getByRole('button', { name: 'Resume following' })).toBeInTheDocument()
+    expect(containerScrollTo).toHaveBeenCalledTimes(1)
+  })
 })

@@ -34,8 +34,15 @@ export class BrowserExtensionSource implements NowPlayingSource {
     this.statusListeners.forEach((listener) => listener(status))
     this.listeners.forEach((listener) => listener(this.getState()))
   }
+  private onVisible = () => {
+    if (this.connected && this.windowRef.document?.visibilityState === 'visible') this.request('snapshot')
+  }
   private listen() {
-    if (!this.listening) { this.windowRef.addEventListener('message', this.receive); this.listening = true }
+    if (!this.listening) {
+      this.windowRef.addEventListener('message', this.receive)
+      this.windowRef.document?.addEventListener('visibilitychange', this.onVisible)
+      this.listening = true
+    }
   }
   start() {
     this.stop()
@@ -62,7 +69,10 @@ export class BrowserExtensionSource implements NowPlayingSource {
     if (this.timeout !== undefined) clearTimeout(this.timeout)
     if (this.interval !== undefined) clearInterval(this.interval)
     this.timeout = undefined; this.interval = undefined; this.pending = undefined
-    if (this.listening) this.windowRef.removeEventListener('message', this.receive)
+    if (this.listening) {
+      this.windowRef.removeEventListener('message', this.receive)
+      this.windowRef.document?.removeEventListener('visibilitychange', this.onVisible)
+    }
     this.listening = false
     this.worker = undefined; this.revision = -1; this.selectedSession = undefined
     this.status = { status: this.installed ? 'installed-disconnected' : 'not-installed' }
