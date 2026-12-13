@@ -36,7 +36,9 @@ export function readMedia(document: Document, href: string): Reading {
     const id = url.searchParams.get('v')
     if (url.pathname !== '/watch' || !id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return { status: 'unsupported-page' }
     // Require the player and page identity to agree during YouTube SPA navigation.
-    const page = document.querySelector('ytd-watch-flexy[video-id]') ??
+    const page = document.querySelector(`ytd-watch-flexy[video-id="${id}"]`) ??
+      document.querySelector(`ytd-watch-grid[video-id="${id}"]`) ??
+      document.querySelector('ytd-watch-flexy[video-id]') ??
       document.querySelector('ytd-watch-grid[video-id]') ??
       document.querySelector('ytd-watch-flexy, ytd-watch-grid')
     const video = document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video') ??

@@ -92,7 +92,13 @@ export function createBackground(api: ExtensionApi, now = () => Date.now()) {
     } finally { jobs.delete(invalidated) }
   }
   const onMessage = (message: unknown, sender: Sender, respond: (value: unknown) => void) => {
-    if (disposed || sender.id !== api.runtime.id || sender.frameId !== 0 || sender.tab?.id === undefined) return
+    if (disposed || sender.id !== api.runtime.id) return
+    if (!sender.tab && sender.url?.startsWith('chrome-extension://' + api.runtime.id + '/') &&
+        isRecord(message) && onlyKeys(message, ['type','version']) && message.type === 'popup-status' && message.version === 2) {
+      void snapshot().then(respond).catch(() => respond(result('installed-disconnected')))
+      return true
+    }
+    if (sender.frameId !== 0 || sender.tab?.id === undefined) return
     const url = sender.url ?? sender.tab.url ?? ''
     // Unsolicited observations cannot authenticate a currently live document. Only poll replies
     // routed by Chrome to the current top frame may update the authoritative cache.

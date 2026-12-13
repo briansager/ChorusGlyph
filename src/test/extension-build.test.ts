@@ -9,8 +9,15 @@ describe('browser extension manifest/build contract', () => {
     expect(manifest.host_permissions).not.toContain('<all_urls>')
     expect('optional_host_permissions' in manifest).toBe(false)
   })
-  it('defines only the three packaged scripts, isolated top frames and a restrictive extension CSP', () => {
+  it('defines only the packaged scripts, icons, popup, isolated top frames and a restrictive extension CSP', () => {
     expect(manifest.background.service_worker).toBe('background.js')
+    expect(manifest.action.default_popup).toBe('popup.html')
+    expect(manifest.icons).toEqual({
+      '16': 'icons/icon-16.png',
+      '32': 'icons/icon-32.png',
+      '48': 'icons/icon-48.png',
+      '128': 'icons/icon-128.png',
+    })
     expect(manifest.content_scripts.map((script) => script.js)).toEqual([['media-content.js'], ['chorus-content.js']])
     expect(manifest.content_security_policy.extension_pages).toBe("script-src 'self'; object-src 'none'; connect-src 'none'")
     expect('externally_connectable' in manifest).toBe(false)

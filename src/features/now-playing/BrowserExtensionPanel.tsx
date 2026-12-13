@@ -46,6 +46,14 @@ export function BrowserExtensionPanel({ source, status }: { source: BrowserExten
           {status.media.album && <p className="m-0 text-xs text-zinc-500">Album: {status.media.album}</p>}
           <p className="m-0 text-xs text-emerald-400">
             {status.media.playbackState === 'playing' ? 'Playing' : 'Paused'} · {status.media.sourceSite === 'youtube' ? 'YouTube' : 'Spotify Web'}
+            {status.media.position !== undefined && Number.isFinite(status.media.position) && (
+              <> · <span className="font-mono-tabular">
+                {`${Math.floor(status.media.position / 60)}:${Math.floor(status.media.position % 60).toString().padStart(2, '0')}`}
+                {status.media.duration !== undefined && Number.isFinite(status.media.duration)
+                  ? ` / ${Math.floor(status.media.duration / 60)}:${Math.floor(status.media.duration % 60).toString().padStart(2, '0')}`
+                  : ''}
+              </span></>
+            )}
           </p>
         </div>
       )}

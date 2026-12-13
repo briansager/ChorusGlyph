@@ -8,8 +8,9 @@ const root = path.dirname(directory)
 const outDir = path.join(directory, 'dist')
 const manifest = JSON.parse(fs.readFileSync(path.join(directory,'manifest.json'),'utf8'))
 validateManifest(manifest)
-fs.mkdirSync(outDir, { recursive: true })
-for (const name of ['background','media-content','chorus-content']) {
+fs.rmSync(outDir, { recursive: true, force: true })
+fs.mkdirSync(path.join(outDir, 'icons'), { recursive: true })
+for (const name of ['background','media-content','chorus-content','popup']) {
   await build({
     root, configFile: false, publicDir: false, logLevel: 'error',
     build: { outDir, emptyOutDir: false, target: 'chrome120', minify: false,
@@ -17,6 +18,10 @@ for (const name of ['background','media-content','chorus-content']) {
     },
   })
 }
+fs.copyFileSync(path.join(directory, 'popup.html'), path.join(outDir, 'popup.html'))
+for (const size of [16, 32, 48, 128]) {
+  fs.copyFileSync(path.join(directory, 'icons', `icon-${size}.png`), path.join(outDir, 'icons', `icon-${size}.png`))
+}
 fs.writeFileSync(path.join(outDir,'manifest.json'),JSON.stringify(manifest,null,2)+'\n')
 validateBuilt(outDir)
-console.log('Built and validated four extension files in extension/dist.')
+console.log('Built and validated extension bundle in extension/dist.')

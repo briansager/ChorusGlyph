@@ -37,10 +37,16 @@ export class BrowserExtensionSource implements NowPlayingSource {
   private onVisible = () => {
     if (this.connected && this.windowRef.document?.visibilityState === 'visible') this.request('snapshot')
   }
+  private onFocus = (event: Event) => {
+    if (event.type === 'focus' && this.connected) this.request('snapshot')
+  }
   private listen() {
     if (!this.listening) {
       this.windowRef.addEventListener('message', this.receive)
-      this.windowRef.document?.addEventListener('visibilitychange', this.onVisible)
+      if (this.windowRef.document) {
+        this.windowRef.addEventListener('focus', this.onFocus)
+        this.windowRef.document.addEventListener('visibilitychange', this.onVisible)
+      }
       this.listening = true
     }
   }
@@ -60,6 +66,9 @@ export class BrowserExtensionSource implements NowPlayingSource {
     this.request('snapshot')
     this.interval = setInterval(() => this.request('snapshot'), 2500)
   }
+  refresh() {
+    if (this.connected) this.request('snapshot')
+  }
   disconnect() {
     this.stop()
     this.update({ status: this.installed ? 'installed-disconnected' : 'not-installed' })
@@ -71,7 +80,10 @@ export class BrowserExtensionSource implements NowPlayingSource {
     this.timeout = undefined; this.interval = undefined; this.pending = undefined
     if (this.listening) {
       this.windowRef.removeEventListener('message', this.receive)
-      this.windowRef.document?.removeEventListener('visibilitychange', this.onVisible)
+      if (this.windowRef.document) {
+        this.windowRef.removeEventListener('focus', this.onFocus)
+        this.windowRef.document.removeEventListener('visibilitychange', this.onVisible)
+      }
     }
     this.listening = false
     this.worker = undefined; this.revision = -1; this.selectedSession = undefined

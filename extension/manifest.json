@@ -1,8 +1,22 @@
 {
   "manifest_version": 3,
-  "name": "ChorusGlyph Browser Now Playing Prototype",
-  "version": "0.1.0",
-  "description": "Optional, metadata-only support for YouTube watch pages and compatible Spotify Web player UI.",
+  "name": "ChorusGlyph",
+  "version": "0.2.0",
+  "description": "Syncs YouTube playback timing with ChorusGlyph for real-time sing-along lyrics.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "ChorusGlyph",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
   "permissions": [],
   "host_permissions": [
     "https://www.youtube.com/*",
