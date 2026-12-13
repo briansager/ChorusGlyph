@@ -49,5 +49,21 @@ describe('supported media page readers', () => {
     Object.defineProperty(video, 'seeking', { value: true })
     expect(readMedia(doc, youtubeUrl).media).toMatchObject({ playbackRate: 1.5, seeking: true, advancing: false })
   })
+  it('reads modern YouTube ytd-watch-grid markup with direct h1 titles and #upload-info channel links', () => {
+    const doc = document.implementation.createHTMLDocument()
+    doc.body.innerHTML = '<ytd-watch-flexy></ytd-watch-flexy><ytd-watch-grid video-id="DemoVideo01"><ytd-watch-metadata><h1>Modern Grid Track</h1><div id="upload-info"><ytd-channel-name><a>Grid Channel</a></ytd-channel-name></div></ytd-watch-metadata><div id="movie_player"><video></video></div></ytd-watch-grid>'
+    Object.defineProperties(doc.querySelector('video')!, {
+      paused: { value: false }, ended: { value: false }, readyState: { value: 4 },
+      currentTime: { value: 18 }, duration: { value: 210 },
+    })
+    expect(readMedia(doc, youtubeUrl)).toEqual({
+      status: 'song-detected',
+      media: {
+        title: 'Modern Grid Track', artist: 'Grid Channel', playbackState: 'playing',
+        position: 18, duration: 210, playbackRate: 1, seeking: false, advancing: true,
+        sourceSite: 'youtube', mediaIdentity: 'youtube:DemoVideo01',
+      },
+    })
+  })
 
 })

@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url'
 const root = path.dirname(fileURLToPath(import.meta.url))
 export const patterns = [
   'https://www.youtube.com/*','https://open.spotify.com/*','https://chorus-glyph.vercel.app/*',
+  'https://ais-dev-t6kkxbok6abv3fjobealwi-420677053439.asia-northeast1.run.app/*',
+  'https://ais-pre-t6kkxbok6abv3fjobealwi-420677053439.asia-northeast1.run.app/*',
+  'http://localhost:3000/*','http://127.0.0.1:3000/*',
   'http://localhost:5173/*','http://127.0.0.1:5173/*','http://localhost:4173/*','http://127.0.0.1:4173/*',
 ]
 export function validateManifest(manifest) {

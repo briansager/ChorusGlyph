@@ -8,11 +8,12 @@ export function installMediaContent(api: ExtensionApi, windowRef: Window = windo
   existing?.dispose()
   let session = crypto.randomUUID(), revision = 0, stopped = false, navigating = false, awaitingMetadata = false
   let scheduled: ReturnType<typeof setTimeout> | undefined
-  let href = windowRef.location.href, video = windowRef.document.querySelector('#movie_player video.html5-main-video')
+  const findVideo = () => windowRef.document.querySelector('#movie_player video.html5-main-video, #movie_player video')
+  let href = windowRef.location.href, video = findVideo()
   let identity: string | undefined
   const rotate = () => { session = crypto.randomUUID(); revision = 0; identity = undefined }
   const sample = (): MediaPacket => {
-    const currentHref = windowRef.location.href, currentVideo = windowRef.document.querySelector('#movie_player video.html5-main-video')
+    const currentHref = windowRef.location.href, currentVideo = findVideo()
     if (youtubeMediaIdentity(currentHref) !== youtubeMediaIdentity(href) || mediaSite(currentHref) !== mediaSite(href) || currentVideo !== video) { rotate(); awaitingMetadata = false }
     href = currentHref; video = currentVideo
     const reading = mediaSite(href) !== 'youtube' ? { status: 'unsupported-page' as const }
@@ -44,7 +45,7 @@ export function installMediaContent(api: ExtensionApi, windowRef: Window = windo
     } catch { dispose() }
   }
   const mediaEvent = (event: Event) => {
-    if (event.target !== windowRef.document.querySelector('#movie_player video.html5-main-video')) return
+    if (event.target !== findVideo()) return
     if (event.type === 'emptied' || event.type === 'loadedmetadata') { rotate(); awaitingMetadata = event.type === 'emptied' }
     notify()
   }

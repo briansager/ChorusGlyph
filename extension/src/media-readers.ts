@@ -8,6 +8,26 @@ function clock(value?: string): number | undefined {
   if (parts.slice(1).some((part) => part > 59)) return undefined
   return time(parts.reduce((sum, part) => sum * 60 + part, 0))
 }
+const firstText = (document: Document, selectors: readonly string[]) => {
+  for (const selector of selectors) {
+    const value = clean(document.querySelector(selector))
+    if (value) return value
+  }
+  return undefined
+}
+const YOUTUBE_TITLE_SELECTORS = [
+  'ytd-watch-metadata h1 yt-formatted-string',
+  'ytd-watch-metadata #title h1',
+  'ytd-watch-metadata h1',
+  '#title h1 yt-formatted-string',
+  'ytd-video-primary-info-renderer h1',
+] as const
+const YOUTUBE_CHANNEL_SELECTORS = [
+  'ytd-watch-metadata #owner ytd-channel-name a',
+  'ytd-watch-metadata #upload-info ytd-channel-name a',
+  '#owner ytd-channel-name a',
+  'ytd-video-owner-renderer ytd-channel-name a',
+] as const
 export function readMedia(document: Document, href: string): Reading {
   const site = mediaSite(href)
   if (!site) return { status: 'unsupported-page' }
@@ -16,12 +36,13 @@ export function readMedia(document: Document, href: string): Reading {
     const id = url.searchParams.get('v')
     if (url.pathname !== '/watch' || !id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return { status: 'unsupported-page' }
     // Require the player and page identity to agree during YouTube SPA navigation.
-    const page = document.querySelector('ytd-watch-flexy')
-    const video = document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video')
-    const title = clean(document.querySelector('ytd-watch-metadata h1 yt-formatted-string'))
+    const page = document.querySelector('ytd-watch-flexy[video-id], ytd-watch-grid[video-id]') ??
+      document.querySelector('ytd-watch-flexy, ytd-watch-grid')
+    const video = document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video, #movie_player video')
+    const title = firstText(document, YOUTUBE_TITLE_SELECTORS)
     if (page?.getAttribute('video-id') !== id || !video || video.readyState < 1 || video.ended || !title ||
         document.querySelector('#movie_player.ad-showing')) return { status: 'no-media' }
-    const artist = clean(document.querySelector('ytd-watch-metadata #owner ytd-channel-name a'))
+    const artist = firstText(document, YOUTUBE_CHANNEL_SELECTORS)
     const position = time(video.currentTime), duration = time(video.duration)
     return { status: 'song-detected', media: {
       title, ...(artist ? { artist } : {}), sourceSite: site, mediaIdentity: 'youtube:' + id,
