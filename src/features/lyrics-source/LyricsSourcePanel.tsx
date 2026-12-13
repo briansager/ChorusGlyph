@@ -9,21 +9,31 @@ import { LrclibClient } from '../../domain/lyrics/lrclib-client'
 import { PasteTextLyricsSource } from '../../domain/lyrics/paste-text-source'
 import { LrclibResultReview } from './LrclibResultReview'
 import { reviewLyricResults, type LyricSearchReview } from './lrclib-result-review'
+import { quickSampleTracks } from '../synced-lyrics/lyric-fixtures'
 
 type LyricsSourcePanelProps = {
   onAttentionChange?: (message: string | undefined) => void
-  onLoaded: (document: LyricsDocument, reveal?: boolean) => void
+  onLoaded: (document: LyricsDocument, reveal?: boolean, preferredProviderId?: string) => void
   activeDocument?: LyricsDocument
   searchPrefill?: LyricMatchReference
   candidateSearchActive?: boolean
   onCandidateSearchCancel?: () => void
   lrclibClient?: Pick<LrclibClient, 'searchLyrics'>
 }
+
 const pasteSource = new PasteTextLyricsSource()
 const fileSource = new LrcFileLyricsSource()
 const defaultLrclibClient = new LrclibClient()
 
-export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument, searchPrefill, candidateSearchActive = false, onCandidateSearchCancel, lrclibClient = defaultLrclibClient }: LyricsSourcePanelProps) {
+export function LyricsSourcePanel({
+  onAttentionChange,
+  onLoaded,
+  activeDocument,
+  searchPrefill,
+  candidateSearchActive = false,
+  onCandidateSearchCancel,
+  lrclibClient = defaultLrclibClient,
+}: LyricsSourcePanelProps) {
   const [pastedText, setPastedText] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | undefined>()
   const [error, setError] = useState<string>()
@@ -37,9 +47,11 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
   const [searchAttempts, setSearchAttempts] = useState<LrclibSearch[]>([])
   const [review, setReview] = useState<LyricSearchReview>()
   const [selectedKey, setSelectedKey] = useState<string>()
+
   useEffect(() => {
-    onAttentionChange?.(error ?? lrclibError ?? (selectedKey ? 'Review the selected lyrics and confirm replacement.' : undefined))
+    onAttentionChange?.(error ?? lrclibError ?? (selectedKey ? 'Review and confirm replacement.' : undefined))
   }, [error, lrclibError, selectedKey, onAttentionChange])
+
   const pasteInputRef = useRef<HTMLTextAreaElement>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -49,6 +61,7 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
   const revealTicket = useRef<ReturnType<typeof watchRevealIntent> | undefined>(undefined)
   const pendingReveal = useRef<'search' | 'local' | undefined>(undefined)
   const [revealRequest, setRevealRequest] = useState(0)
+
   const startReveal = (target: 'search' | 'local') => {
     revealTicket.current?.cancel()
     announceWorkspaceNavigation()
@@ -56,6 +69,7 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
     pendingReveal.current = target
     setRevealRequest(value => value + 1)
   }
+
   useEffect(() => {
     const target = pendingReveal.current
     if (!target || (target === 'search' ? isLrclibLoading || (!review && !lrclibError) : isLoading || !error)) return
@@ -67,8 +81,10 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
       if (element) { element.tabIndex = -1; revealContent(element, true, target === 'search' ? searchOutcome.current : element) }
     }
   }, [review, lrclibError, error, isLrclibLoading, isLoading, revealRequest])
+
   const searchRunRef = useRef(0)
   const focusPreparedSearch = useRef(false)
+
   const invalidateReview = () => {
     revealTicket.current?.cancel()
     revealTicket.current = undefined
@@ -81,6 +97,7 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
     setLrclibError(undefined)
     setLrclibStatus(undefined)
   }
+
   useEffect(() => {
     invalidateReview()
     if (searchPrefill) {
@@ -90,12 +107,14 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
     }
     if (candidateSearchActive) focusPreparedSearch.current = true
   }, [candidateSearchActive, searchPrefill])
+
   useEffect(() => {
     if (focusPreparedSearch.current && !isLoading && !isLrclibLoading) {
       searchButtonRef.current?.focus()
       focusPreparedSearch.current = false
     }
   })
+
   useEffect(() => () => { searchRunRef.current += 1; revealTicket.current?.cancel() }, [])
 
   const loadDocument = async (load: () => Promise<LyricsDocument>) => {
@@ -116,6 +135,7 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
       setError(caughtError instanceof Error ? caughtError.message : 'Unable to load lyrics.')
     } finally { setIsLoading(false) }
   }
+
   const lookupLrclib = async () => {
     if (isLoading || isLrclibLoading) return
     invalidateReview()
@@ -153,176 +173,233 @@ export function LyricsSourcePanel({ onAttentionChange, onLoaded, activeDocument,
       if (searchRun === searchRunRef.current) setIsLrclibLoading(false)
     }
   }
+
   const confirmSelection = () => {
     const chosen = review?.results.find((item) => item.key === selectedKey)
     if (!chosen?.document || isLoading || isLrclibLoading) return
     onLoaded(chosen.document)
     invalidateReview()
-    setLrclibStatus('Loaded ' + (chosen.document.title || 'track') + ' by ' + (chosen.document.artist || 'unknown artist') + ' from LRCLIB.')
+    setLrclibStatus(`Loaded ${chosen.document.title || 'track'}.`)
   }
+
   const cancelReview = () => {
     invalidateReview()
-    setLrclibStatus('Search canceled. Active lyrics remain unchanged.')
+    setLrclibStatus('Search canceled.')
     focusPreparedSearch.current = true
   }
+
   return (
-    <section className="rounded-2xl border border-blue-800/60 bg-blue-950/30 p-5 sm:p-7" aria-label="Load local lyrics">
-      <div>
-        <h2 className="mt-2 text-xl font-semibold text-white">Load lyrics</h2>
-        <p className="mt-2 text-sm leading-6 text-blue-100/70">
-          Paste timed text or open an LRC file. Both stay on this device.
-        </p>
+    <section className="space-y-6" aria-label="Load local lyrics">
+      {/* Search LRCLIB */}
+      <div className="space-y-3">
+        <div>
+          <h2 className="m-0 font-display text-sm font-bold text-white">Search LRCLIB</h2>
+          <p className="helper-text">Find synced lyrics by song title.</p>
+        </div>
+
+        {candidateSearchActive && (
+          <p role="status" className="item-surface text-xs text-emerald-300">
+            Ready to search from detected song.
+          </p>
+        )}
+        {candidateSearchActive && searchPrefill && (
+          <p className="helper-text text-xs">
+            Detected title: {searchPrefill.title || 'Unavailable'}{searchPrefill.artist ? ` · ${searchPrefill.artist}` : ''}
+          </p>
+        )}
+
+        <div className="space-y-2.5">
+          <label className="field-label">
+            Track title
+            <input
+              ref={titleInputRef}
+              aria-label="LRCLIB track title"
+              aria-describedby="lrclib-error"
+              placeholder="Song name"
+              value={lrclibTitle}
+              onChange={(event) => { invalidateReview(); setLrclibTitle(event.target.value) }}
+              onKeyDown={(event) => { if (event.key === 'Enter') void lookupLrclib() }}
+              className="field-input"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="field-label">
+              Artist
+              <input
+                aria-label="LRCLIB artist"
+                aria-describedby="lrclib-error"
+                placeholder="Optional"
+                value={lrclibArtist}
+                onChange={(event) => { invalidateReview(); setLrclibArtist(event.target.value) }}
+                onKeyDown={(event) => { if (event.key === 'Enter') void lookupLrclib() }}
+                className="field-input"
+              />
+            </label>
+            <label className="field-label">
+              Duration (s)
+              <input
+                aria-label="LRCLIB duration"
+                aria-describedby="lrclib-error"
+                placeholder="Optional"
+                type="number"
+                min="1"
+                step="0.1"
+                value={lrclibDuration}
+                onChange={(event) => { invalidateReview(); setLrclibDuration(event.target.value) }}
+                className="field-input font-mono-tabular"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            id="lrclib-search-button"
+            ref={searchButtonRef}
+            type="button"
+            onClick={lookupLrclib}
+            disabled={isLoading || isLrclibLoading}
+            className="btn-accent"
+          >
+            <Icon name={isLrclibLoading ? 'loading' : 'search'} />
+            <span>{isLrclibLoading ? 'Searching…' : 'Search LRCLIB'}</span>
+          </button>
+          {candidateSearchActive && (
+            <button
+              type="button"
+              onClick={() => {
+                invalidateReview()
+                setLrclibTitle('')
+                setLrclibArtist('')
+                setLrclibDuration('')
+                focusPreparedSearch.current = true
+                onCandidateSearchCancel?.()
+              }}
+              className="btn-subtle"
+            >
+              Cancel candidate search
+            </button>
+          )}
+        </div>
+
+        <details className="help-disclosure">
+          <summary>Search help</summary>
+          <p className="helper-text">Tries up to 3 fallback queries if no exact match is found.</p>
+        </details>
+
+        {searchAttempts.length > 0 && (
+          <div className="sr-only" role="status" aria-label="LRCLIB queries used">
+            {searchAttempts.map((query, index) => (
+              <span key={index}>{query.trackName}{query.artistName ? ` · Artist: ${query.artistName}` : ''}</span>
+            ))}
+          </div>
+        )}
+
+        <div ref={searchOutcome} className="search-outcome">
+          {review && (
+            <LrclibResultReview
+              review={review}
+              selectedKey={selectedKey}
+              activeDocument={activeDocument}
+              onSelect={setSelectedKey}
+              onConfirm={confirmSelection}
+            />
+          )}
+          {(review || isLrclibLoading || lrclibError) && (
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+              {!selectedKey && <button type="button" className="btn-subtle" onClick={cancelReview}>Cancel</button>}
+              <button type="button" className="btn-subtle" onClick={() => { invalidateReview(); titleInputRef.current?.focus() }}>Search again</button>
+              <button type="button" className="btn-subtle" onClick={() => { invalidateReview(); pasteInputRef.current?.focus() }}>Use manual input</button>
+              <button type="button" className="btn-subtle" onClick={() => { invalidateReview(); fileInputRef.current?.focus() }}>Import local LRC</button>
+            </div>
+          )}
+          {lrclibStatus && <p className="helper-text" role="status">{lrclibStatus}</p>}
+          {lrclibError && <p id="lrclib-error" className="status-error-text" role="alert"><Icon name="error" /> {lrclibError}</p>}
+        </div>
       </div>
 
-      <div className="local-load-grid">
+      {/* Quick Multilingual Samples */}
+      <div className="border-t border-white/10 pt-5">
+        <p className="m-0 mb-2 font-display text-sm font-bold text-white">Try a sample</p>
+        <div className="space-y-1">
+          {quickSampleTracks.map((sample) => {
+            const isCurrent = activeDocument?.title === sample.document.title && activeDocument?.sourceId === 'sample'
+            return (
+              <button
+                key={sample.id}
+                type="button"
+                className="sample-track-row"
+                data-active={isCurrent}
+                onClick={() => onLoaded(sample.document, true, sample.providerId)}
+              >
+                <span className="min-w-0 truncate">
+                  <span className="block truncate text-sm font-medium text-white">{sample.document.title}</span>
+                  <span className="block text-xs text-zinc-400">{sample.languageLabel}</span>
+                </span>
+                <span className="text-xs font-medium text-emerald-400 shrink-0">{isCurrent ? 'Playing' : 'Load'}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Local Import: Paste & File */}
+      <div className="border-t border-white/10 pt-5 space-y-4">
+        <h2 className="m-0 font-display text-sm font-bold text-white">Load lyrics</h2>
+
         <div>
-          <label className="text-sm font-medium text-slate-200" htmlFor="lrc-text">
-            <Icon name="manual" />Timed LRC text
+          <label className="field-label" htmlFor="lrc-text">
+            Timed LRC text
           </label>
           <textarea
             ref={pasteInputRef}
             id="lrc-text"
-            aria-describedby="lrc-format local-load-error"
+            aria-describedby="local-load-error"
             value={pastedText}
             onChange={(event) => setPastedText(event.target.value)}
-            placeholder="[00:00.00]Write your own timed line"
+            placeholder="[00:00.00]Your lyric line"
             rows={3}
-            className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 font-mono text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
+            className="field-textarea font-mono-tabular text-xs"
           />
-          <p id="lrc-format" className="helper">Include timestamps, for example <code>[00:04.50]Your lyric line</code>.</p>
           <button
             type="button"
             onClick={() => loadDocument(() => pasteSource.load({ text: pastedText }))}
             disabled={isLoading}
-            className="mt-3 rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
+            className="btn-ghost mt-2.5 w-full"
           >
-            <Icon name="manual" />Load pasted text
+            Load pasted text
           </button>
         </div>
 
         <div>
-          <label className="text-sm font-medium text-slate-200" htmlFor="lrc-file">
-            <Icon name="upload" />Local LRC file
+          <label className="field-label" htmlFor="lrc-file">
+            Local LRC file
           </label>
           <input
             ref={fileInputRef}
             id="lrc-file"
-            aria-describedby="file-format local-load-error"
+            aria-describedby="local-load-error"
             type="file"
             accept=".lrc,text/plain"
             onChange={(event) => setSelectedFile(event.target.files?.[0])}
-            className="mt-2 block w-full rounded-xl border border-slate-700 bg-slate-900 text-sm text-slate-300 file:mr-3 file:border-0 file:bg-slate-800 file:px-3 file:py-3 file:text-sm file:font-medium file:text-blue-200 hover:file:bg-slate-700"
+            className="field-file"
           />
-          <p id="file-format" className="helper">Choose a .lrc text file, then select Load local file.</p>
           <button
             type="button"
             onClick={() => loadDocument(() => fileSource.load({ file: selectedFile }))}
             disabled={isLoading}
-            className="mt-3 rounded-lg border border-blue-500/70 px-4 py-2 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
+            className="btn-ghost mt-2.5 w-full"
           >
-            <Icon name="upload" />Load local file
+            Load local file
           </button>
         </div>
-      </div>
 
-      <div className="mt-8 border-t border-blue-800/50 pt-6">
-        <h2 className="mt-2 text-xl font-semibold text-white">Search LRCLIB</h2>
-        <p className="mt-2 text-sm leading-6 text-blue-100/70">
-          Search sends the title and artist to LRCLIB. Review and confirm before replacing your lyrics.
-        </p>
-        {candidateSearchActive && <p role="status" className="prepared-notice">Search prepared from suggested song. Review the details, then search LRCLIB.</p>}
-        {candidateSearchActive && searchPrefill && <p className="helper">Detected title: {searchPrefill.title || 'Unavailable'}{searchPrefill.artist ? ' · Detected artist: ' + searchPrefill.artist : ''}. Original suggestion metadata is preserved.</p>}
-        <details className="help-disclosure"><summary>Search help</summary>
-        <p id="lrclib-normalization-help" className="helper">The editable title is normalized search text. Search LRCLIB tries up to three queries, only continuing after empty results. Fallbacks may omit a Latin translation annotation or the artist constraint; musical versions stay in the title.</p>
-        <p className="helper">Duration is optional and used only on this device to compare results. A prepared search compares the suggested title, artist, album and language, with your reviewed duration. Missing metadata is not guessed.</p>
-        </details>
-        <div className="search-fields">
-          <label className="text-sm text-slate-200">
-            Track title (required)
-            <input
-              ref={titleInputRef}
-              aria-label="LRCLIB track title"
-              aria-describedby="lrclib-error lrclib-normalization-help"
-              value={lrclibTitle}
-              onChange={(event) => { invalidateReview(); setLrclibTitle(event.target.value) }}
-              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-            />
-          </label>
-          <label className="text-sm text-slate-200">
-            Artist (optional)
-            <input
-              aria-label="LRCLIB artist"
-              aria-describedby="lrclib-error"
-              value={lrclibArtist}
-              onChange={(event) => { invalidateReview(); setLrclibArtist(event.target.value) }}
-              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-            />
-          </label>
-          <label className="text-sm text-slate-200">
-            Duration (seconds, optional)
-            <input
-              aria-label="LRCLIB duration"
-              aria-describedby="lrclib-error"
-              type="number"
-              min="1"
-              step="0.1"
-              value={lrclibDuration}
-              onChange={(event) => { invalidateReview(); setLrclibDuration(event.target.value) }}
-              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-            />
-          </label>
-        </div>
-        <button
-          id="lrclib-search-button"
-          ref={searchButtonRef}
-          type="button"
-          onClick={lookupLrclib}
-          disabled={isLoading || isLrclibLoading}
-          className="mt-4 rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
-        >
-          <Icon name={isLrclibLoading ? 'loading' : 'search'} />{isLrclibLoading ? 'Searching…' : 'Search LRCLIB'}
-        </button>
-        {candidateSearchActive && (
-          <button
-            type="button"
-            onClick={() => {
-              invalidateReview()
-              setLrclibTitle('')
-              setLrclibArtist('')
-              setLrclibDuration('')
-              focusPreparedSearch.current = true
-              onCandidateSearchCancel?.()
-            }}
-            className="ml-2 mt-4 rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-300"
-          >
-            <Icon name="cancel" />Cancel candidate search
-          </button>
+        {error && (
+          <p ref={localError} tabIndex={-1} id="local-load-error" role="alert" className="status-error-text">
+            <Icon name="error" /> {error}
+          </p>
         )}
-        {searchAttempts.length > 0 && <div className="helper" role="status" aria-label="LRCLIB queries used">
-          <p>Search text used:</p>
-          <ol>{searchAttempts.map((query, index) => <li key={index}>{query.trackName}{query.artistName ? ' · Artist: ' + query.artistName : ' · Without artist constraint'}</li>)}</ol>
-        </div>}
-        <div ref={searchOutcome} className="search-outcome">
-        {review && <LrclibResultReview review={review} selectedKey={selectedKey} activeDocument={activeDocument} onSelect={setSelectedKey} onConfirm={confirmSelection} />}
-        {(review || isLrclibLoading || lrclibError) && <div className="review-actions">
-          <div className="action-row">
-            {!selectedKey && <button type="button" onClick={cancelReview}><Icon name="cancel" />Cancel</button>}
-            <button type="button" onClick={() => { invalidateReview(); titleInputRef.current?.focus() }}><Icon name="search" />Search again</button>
-            <button type="button" onClick={() => { invalidateReview(); pasteInputRef.current?.focus() }}><Icon name="manual" />Use manual input</button>
-            <button type="button" onClick={() => { invalidateReview(); fileInputRef.current?.focus() }}><Icon name="upload" />Import local LRC</button>
-          </div>
-          <p className="helper">Search again lets you edit the form; choose Search LRCLIB to send another request. For local loading, enter timed text or choose a file, then use its Load button.</p>
-        </div>}
-        {lrclibStatus && <p className="helper" role="status">{lrclibStatus}</p>}
-        {lrclibError && <p id="lrclib-error" className="mt-3 text-sm text-red-200" role="alert"><Icon name="error" /> {lrclibError}</p>}
-        </div>
       </div>
-
-      {error && (
-        <p ref={localError} tabIndex={-1} id="local-load-error" role="alert" className="mt-4 rounded-lg border border-red-400/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">
-          <Icon name="error" /> {error}
-        </p>
-      )}
     </section>
   )
 }

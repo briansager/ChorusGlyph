@@ -21,10 +21,10 @@ type ProviderComparisonProps = {
 }
 
 const examples = [
-  { label: 'Japanese', badge: 'JA', text: '青い朝が来る' },
-  { label: 'Korean', badge: 'KO', text: '푸른 아침이 와요' },
-  { label: 'Chinese', badge: 'ZH', text: '蓝色的早晨来了' },
-  { label: 'Thai', badge: 'TH', text: 'สวัสดีตอนเช้า' },
+  { label: 'Japanese', text: '青い朝が来る' },
+  { label: 'Korean', text: '푸른 아침이 와요' },
+  { label: 'Chinese', text: '蓝色的早晨来了' },
+  { label: 'Thai', text: 'สวัสดีตอนเช้า' },
 ]
 
 function isNetworkProvider(provider: RomanizerProvider): boolean {
@@ -78,10 +78,6 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
   const comparisonLanguage = resolveComparisonLanguage(inputText, hanLanguageHint)
   const isComparisonBlocked = !inputText.trim() || comparisonLanguage === 'ambiguous'
 
-  const providerMatchesCurrentLanguage = (provider: RomanizerProvider): boolean => {
-    return comparisonLanguage !== 'ambiguous' && providerMatchesLanguage(provider, comparisonLanguage)
-  }
-
   const providerMatchesLanguage = (provider: RomanizerProvider, language: ComparisonLanguage): boolean => {
     if (language === 'japanese' && provider.id === 'chinese-pinyin-pro') return false
     if (language === 'japanese' && provider.id === 'japanese-kuroshiro') return true
@@ -95,6 +91,10 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
     } catch {
       return false
     }
+  }
+
+  const providerMatchesCurrentLanguage = (provider: RomanizerProvider): boolean => {
+    return comparisonLanguage !== 'ambiguous' && providerMatchesLanguage(provider, comparisonLanguage)
   }
 
   const getInitialStatus = (provider: RomanizerProvider): ComparisonStatus => {
@@ -152,7 +152,7 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
           updatedAt: now,
         })
       } catch {
-        // Comparison remains usable when IndexedDB is unavailable.
+        // Optional local cache
       }
       if (!isCurrentRun()) return
       setResults((current) => ({ ...current, [provider.id]: { status: 'complete', reading: result.romanizedText, readableText: result.readableText } }))
@@ -162,7 +162,7 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
         ...current,
         [provider.id]: {
           status: 'error',
-          error: error instanceof Error ? error.message : 'Provider comparison failed safely.',
+          error: error instanceof Error ? error.message : 'Comparison failed.',
         },
       }))
     }
@@ -188,7 +188,6 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
 
   const retryProvider = async (provider: RomanizerProvider) => {
     if (isComparing || results[provider.id]?.status === 'loading' || !providerMatchesCurrentLanguage(provider)) return
-
     const runId = ++runIdRef.current
     await runProvider(provider, inputText, runId)
   }
@@ -199,145 +198,151 @@ export function ProviderComparison({ providers, cache }: ProviderComparisonProps
   }
 
   return (
-    <section id="comparison" className="rounded-2xl border border-blue-800/60 bg-slate-950/70 p-5 sm:p-7" aria-label="Provider comparison">
-      <div>
-        <h2 className="mt-1 text-2xl font-semibold text-white">Compare readings</h2>
-        <details className="help-disclosure"><summary>Comparison help</summary>
-          <p className="helper">Compare local and available online readings. Online processing runs only when you choose Compare or Retry.</p>
-          <p className="helper">Readable uses verified boundaries where available; uncertain readings stay unchanged.</p>
-        </details>
-      </div>
-
-      <div className="mt-5 space-y-3">
-        <label htmlFor="provider-comparison-input" className="block text-sm font-medium text-slate-300">
+    <section id="comparison" className="space-y-4" aria-label="Provider comparison">
+      <div className="space-y-2.5">
+        <label htmlFor="provider-comparison-input" className="field-label">
           Original test text
+          <textarea
+            id="provider-comparison-input"
+            aria-label="Original test text"
+            value={inputText}
+            onChange={(event) => updateInputText(event.target.value)}
+            rows={2}
+            className="field-textarea"
+          />
         </label>
-        <textarea
-          id="provider-comparison-input"
-          aria-label="Original test text"
-          value={inputText}
-          onChange={(event) => updateInputText(event.target.value)}
-          rows={2}
-          className="w-full resize-y rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-        />
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Try sample text">
+
+        <div className="segmented-bar" role="group" aria-label="Try sample text">
           {examples.map((example) => (
             <button
               key={example.label}
               type="button"
+              className="segmented-btn"
+              data-active={inputText === example.text}
               onClick={() => updateInputText(example.text, example.label === 'Japanese' ? 'japanese' : example.label === 'Chinese' ? 'chinese' : undefined)}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-blue-500 hover:text-blue-200"
             >
-              <span className="language-badge" aria-hidden="true">{example.badge}</span>{example.label}
+              {example.label}
             </button>
           ))}
         </div>
-        <div className="action-row"><button
-          type="button"
-          onClick={() => void compareProviders()}
-          disabled={isComparing || isComparisonBlocked}
-          className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-400 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-300"
-        >
-          <Icon name={isComparing ? 'loading' : 'compare'} />{isComparing ? 'Comparing providers…' : 'Compare providers'}
-        </button>
-        <button
-          type="button"
-          onClick={clearComparison}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-300"
-        >
-          <Icon name="clear" />Clear comparison
-        </button></div>
+
         {detectedLanguage === 'chinese' && (
-          <fieldset className="han-language-choice" aria-label="Han-only language choice">
-            <legend className={comparisonLanguage === 'ambiguous' ? 'status-warning' : ''}>{comparisonLanguage === 'ambiguous' ? <><Icon name="warning" />Japanese or Chinese — choose one</> : 'Language for Han-only text'}</legend>
-            <div className="flex flex-wrap gap-2">
+          <fieldset className="mode-radio-list" aria-label="Han-only language choice">
+            <legend className={`text-xs font-medium mb-1 ${comparisonLanguage === 'ambiguous' ? 'text-amber-300' : 'text-zinc-400'}`}>
+              {comparisonLanguage === 'ambiguous' ? 'Japanese or Chinese — choose one' : 'Han-only language'}
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
               {(['japanese', 'chinese'] as const).map((language) => {
                 const isActive = hanLanguageHint === language
-                const label = language === 'japanese' ? 'Choose Japanese' : 'Choose Chinese'
                 return (
-                  <label
-                    key={language}
-                    className={`cursor-pointer rounded-lg border px-3 py-2 text-sm transition focus-within:ring-2 focus-within:ring-amber-300 ${
-                      isActive
-                        ? 'border-blue-400 bg-blue-500/20 text-blue-100'
-                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-blue-500'
-                    }`}
-                  >
+                  <label key={language} className="mode-radio-item">
                     <input
                       type="radio"
                       name="han-only-language"
                       value={language}
-                      aria-label={label}
+                      aria-label={language === 'japanese' ? 'Choose Japanese' : 'Choose Chinese'}
                       checked={isActive}
                       onChange={() => {
                         invalidateCurrentRun()
                         setHanLanguageHint(language)
                         setResults({})
                       }}
-                      className="sr-only"
                     />
-                    {language === 'japanese' ? 'Japanese' : 'Chinese'}
+                    <span>{language === 'japanese' ? 'Japanese' : 'Chinese'}</span>
                   </label>
                 )
               })}
             </div>
           </fieldset>
         )}
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => void compareProviders()}
+            disabled={isComparing || isComparisonBlocked}
+            className="btn-accent"
+          >
+            <Icon name={isComparing ? 'loading' : 'compare'} />
+            <span>{isComparing ? 'Comparing…' : 'Compare providers'}</span>
+          </button>
+          <button type="button" onClick={clearComparison} className="btn-subtle">
+            Clear comparison
+          </button>
+        </div>
       </div>
 
-      <p
-        className="mt-6 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-sm text-slate-300"
-        aria-live="polite"
-        aria-label="Detected language"
-      >
-        <Icon name="detection" /> {languageStatusLabel(detectedLanguage, comparisonLanguage)}
+      <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+        <p className="m-0" aria-live="polite" aria-label="Detected language">
+          {languageStatusLabel(detectedLanguage, comparisonLanguage)}
+        </p>
+        <select
+          aria-label="Comparison reading display"
+          value={readingDisplay}
+          onChange={event => setReadingDisplay(event.target.value)}
+          className="lang-select !min-h-8 !py-1 !text-xs"
+        >
+          <option value="readable">Readable</option>
+          <option value="raw">Raw</option>
+        </select>
+      </div>
+
+      <p role="status" className="sr-only">
+        {isComparing ? 'Generating available readings.' : Object.keys(results).length ? 'Comparison updated.' : ''}
       </p>
 
-      <p role="status" className="sr-only">{isComparing ? 'Generating available readings.' : Object.keys(results).length ? 'Comparison updated.' : ''}</p>
-      <div className="reading-display-controls">
-        <label>Reading display <select aria-label="Comparison reading display" value={readingDisplay} onChange={event => setReadingDisplay(event.target.value)}>
-          <option value="readable">Readable</option><option value="raw">Raw provider output</option>
-        </select></label>
-      </div>
-      <div className="provider-results">
+      <div className="space-y-2.5">
         {providers.filter((provider) => getInitialStatus(provider) !== 'unsupported').map((provider) => {
           const result = results[provider.id]
           const status = result?.status ?? getInitialStatus(provider)
           return (
-            <article key={provider.id} className="provider-card">
-              <div className="provider-heading">
+            <article key={provider.id} className="item-surface space-y-2">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3>{provider.displayName}</h3>
-                  <p className="helper">{isNetworkProvider(provider) ? 'Online processing' : 'Local processing'} · Supports this language</p>
+                  <h3 className="m-0 font-display text-sm font-bold text-white">{provider.displayName}</h3>
+                  <p className="m-0 text-xs text-zinc-500">{isNetworkProvider(provider) ? 'Online' : 'Local'}</p>
                 </div>
-                <span className={`status-chip status-${status}`}><Icon name={statusIcon(status)} />{status === 'complete' && !result?.reading?.trim() ? 'Completed without a reading' : statusLabel(status)}</span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                  <Icon name={statusIcon(status)} />
+                  <span>{status === 'complete' && !result?.reading?.trim() ? 'Completed without a reading' : statusLabel(status)}</span>
+                </span>
               </div>
-              {status === 'unsupported' && <p className="helper">This provider returned no supported reading for this text.</p>}
-              {(status === 'complete' || status === 'cached') && <p className="reading-output">{result?.reading?.trim() ? readingDisplay === 'raw' ? result.reading : displayRomanization(result.reading, result.readableText) : 'No reading returned'}</p>}
-              {status === 'cached' && <p className="helper">Loaded from this device’s cache.</p>}
-              {result?.error && <p role="alert" className="status-error"><Icon name="error" />{result.error}</p>}
+              {(status === 'complete' || status === 'cached') && (
+                <p className="m-0 pt-1 text-base font-medium text-emerald-300">
+                  {result?.reading?.trim()
+                    ? readingDisplay === 'raw'
+                      ? result.reading
+                      : displayRomanization(result.reading, result.readableText)
+                    : 'No reading returned'}
+                </p>
+              )}
+              {result?.error && <p role="alert" className="status-error-text"><Icon name="error" /> {result.error}</p>}
               {result?.status === 'error' && (
-                <button type="button" onClick={() => void retryProvider(provider)} disabled={isComparing} className="quiet">
-                  <Icon name="retry" />Retry {provider.displayName}
+                <button type="button" onClick={() => void retryProvider(provider)} disabled={isComparing} className="btn-subtle">
+                  Retry {provider.displayName}
                 </button>
               )}
-              <details className="provider-details"><summary>Provider details</summary><p>{provider.id} · v{provider.version ?? 'unspecified'}</p>{isNetworkProvider(provider) && <p>Network-generated through the configured Worker</p>}</details>
+              <details className="help-disclosure">
+                <summary>Details</summary>
+                <p className="helper-text">{provider.id} · v{provider.version ?? 'unspecified'}</p>
+                {isNetworkProvider(provider) && <p className="helper-text">Network-generated through the configured Worker</p>}
+              </details>
             </article>
           )
         })}
       </div>
-      {providers.some((provider) => getInitialStatus(provider) === 'unsupported') && <div className="unavailable-providers">
-        <h3>Unavailable for this text</h3>
-        {providers.filter((provider) => getInitialStatus(provider) === 'unsupported').map((provider) => (
-          <article key={provider.id} className="provider-unavailable">
-            <Icon name="unsupported" />
-            <div><h4>{provider.displayName}</h4><p className="helper">{isNetworkProvider(provider) ? 'Online processing' : 'Local processing'} · Not supported</p>
-              <p className="helper">{comparisonLanguage === 'ambiguous' ? 'Choose Japanese or Chinese before processing Han-only text.' : comparisonLanguage === 'unknown' || !inputText.trim() ? 'Enter text in a supported language to compare readings.' : `This provider does not support the selected ${comparisonLanguage} text.`}</p>
-              <details className="provider-details"><summary>Provider details</summary><p>{provider.id} · v{provider.version ?? 'unspecified'}</p></details>
-            </div>
-          </article>
-        ))}
-      </div>}
+
+      {providers.some((provider) => getInitialStatus(provider) === 'unsupported') && (
+        <div className="space-y-2 border-t border-white/10 pt-3">
+          <h3 className="m-0 text-xs font-semibold text-zinc-400">Unavailable for this text</h3>
+          {providers.filter((provider) => getInitialStatus(provider) === 'unsupported').map((provider) => (
+            <article key={provider.id} className="provider-unavailable flex items-center justify-between gap-2 text-xs text-zinc-500">
+              <h4 className="m-0 font-medium text-zinc-400">{provider.displayName}</h4>
+              <span>{isNetworkProvider(provider) ? 'Online' : 'Local'} · Not supported</span>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

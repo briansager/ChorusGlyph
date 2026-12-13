@@ -5,6 +5,7 @@ import { BrowserExtensionSource, type BrowserExtensionStatus } from '../domain/n
 import { BrowserExtensionPanel, extensionStatusLabels } from '../features/now-playing/BrowserExtensionPanel'
 import { browserMediaIdentity, createBrowserExtensionCandidate } from '../domain/lyrics-candidates/browser-extension-candidate'
 import { TimedGlyph } from '../shared/ui/TimedGlyph'
+import { Icon } from '../shared/ui/Icon'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { LyricsDocument } from '../domain/lyrics/lyrics-types'
 import { loadTimingOffset, saveTimingOffset } from '../domain/now-playing/timing-offset'
@@ -58,29 +59,44 @@ export function App() {
   const [extensionSelected, setExtensionSelected] = useState(false)
   const [extensionStatus, setExtensionStatus] = useState<BrowserExtensionStatus>(() => extensionSource.getStatus())
   const [sourceOpen, setSourceOpen] = useState(false)
+  const [connectionOpen, setConnectionOpen] = useState(false)
+  const [comparisonOpen, setComparisonOpen] = useState(false)
   const [sourceAttention, setSourceAttention] = useState<string>()
   const revealLoadedLyrics = useRef(false)
+
   useEffect(() => {
     if (!revealLoadedLyrics.current) return
     revealLoadedLyrics.current = false
     announceWorkspaceNavigation()
     revealContent(document.getElementById('active-lyrics'))
   }, [lyricsDocument])
+
   const sourceTools = useRef<HTMLDetailsElement>(null)
   const connectionTools = useRef<HTMLDetailsElement>(null)
   const comparisonTools = useRef<HTMLDetailsElement>(null)
+
   const openTool = (tool: HTMLDetailsElement | null) => {
     if (!tool) return
     announceWorkspaceNavigation()
     tool.open = true
     if (tool === sourceTools.current) setSourceOpen(true)
+    if (tool === connectionTools.current) setConnectionOpen(true)
+    if (tool === comparisonTools.current) setComparisonOpen(true)
     revealContent(tool.querySelector('summary'))
   }
-  const connectionLabel = extensionSelected ? extensionStatusLabels[extensionStatus.status]
-    : companionStatus.media?.sourceApplication === 'ChorusGlyph Demo Mode' ? 'Demo · not connected'
-    : companionStatus.status === 'connecting' ? 'Connecting…'
-    : ['connected-playing', 'connected-paused', 'no-media'].includes(companionStatus.status) ? 'Windows connected'
-    : ['invalid-token', 'malformed', 'media-access-unavailable'].includes(companionStatus.status) ? 'Connection failed' : 'Not connected'
+
+  const connectionLabel = extensionSelected
+    ? extensionStatusLabels[extensionStatus.status]
+    : companionStatus.media?.sourceApplication === 'ChorusGlyph Demo Mode'
+      ? 'Demo'
+      : companionStatus.status === 'connecting'
+        ? 'Connecting…'
+        : ['connected-playing', 'connected-paused', 'no-media'].includes(companionStatus.status)
+          ? 'Windows connected'
+          : ['invalid-token', 'malformed', 'media-access-unavailable'].includes(companionStatus.status)
+            ? 'Connection failed'
+            : 'Not connected'
+
   const extensionSelectedRef = useRef(false)
   const lastBrowserIdentity = useRef<string | undefined>(undefined)
   const lastCompanionIdentity = useRef<string | undefined>(undefined)
@@ -104,7 +120,7 @@ export function App() {
     if (!result.identity) return
     lastCompanionIdentity.current = result.identity
     if (result.candidate) dispatchSuggestion({ type: 'suggest', candidates: [result.candidate] })
-    else if (result.reason === 'missing-title') dispatchSuggestion({ type: 'error', message: 'Media was detected, but it did not include a usable title.' })
+    else if (result.reason === 'missing-title') dispatchSuggestion({ type: 'error', message: 'Detected track has no usable title.' })
   }, [])
 
   useEffect(() => {
@@ -133,6 +149,7 @@ export function App() {
     dispatchSuggestion({ type: 'suggest', candidates: [] })
     extensionSource.start()
   }
+
   const chooseExistingSource = () => {
     playbackClock.stop()
     extensionSelectedRef.current = false
@@ -219,21 +236,21 @@ export function App() {
           const now = Date.now()
           try {
             await romanizationCache.set(cacheKey, {
-        cacheKey,
-        sourceId: lyricsDocument.sourceId,
-        title: lyricsDocument.title,
-        artist: lyricsDocument.artist,
-        duration: lyricsDocument.duration,
-        providerId: romanizer.id,
-        providerVersion,
-        originalText: line.text,
-        romanizedText: result.romanizedText,
-        ...(result.readableText === undefined ? {} : { readableText: result.readableText }),
-        createdAt: now,
-        updatedAt: now,
+              cacheKey,
+              sourceId: lyricsDocument.sourceId,
+              title: lyricsDocument.title,
+              artist: lyricsDocument.artist,
+              duration: lyricsDocument.duration,
+              providerId: romanizer.id,
+              providerVersion,
+              originalText: line.text,
+              romanizedText: result.romanizedText,
+              ...(result.readableText === undefined ? {} : { readableText: result.readableText }),
+              createdAt: now,
+              updatedAt: now,
             })
           } catch {
-            // Local storage is an optimization; conversion remains usable without it.
+            // Local storage is optional.
           }
           convertedCount += 1
         }
@@ -244,7 +261,7 @@ export function App() {
       setReadableLines(nextReadableLines)
       setCachedLines(nextCachedLines)
       if (convertedCount === 0 && Object.keys(nextReadings).length === 0) {
-        setRomanizationError('No lines supported by the selected romanizer were found.')
+        setRomanizationError('No lines match the selected language.')
       }
     } catch (error) {
       setRomanizationError(error instanceof Error ? error.message : 'Romanization failed.')
@@ -293,22 +310,85 @@ export function App() {
     setRomanizedLines((current) => ({ ...current, [lineId]: readingText }))
   }
 
+  const handleLoadedDocument = (document: LyricsDocument, reveal = true, preferredProviderId?: string) => {
+    const nextProviderId = preferredProviderId ?? romanizationProviderId
+    if (preferredProviderId) setRomanizationProviderId(preferredProviderId)
+    revealLoadedLyrics.current = reveal
+    playbackClock.documentChanged(document)
+    setLyricsDocument(document)
+    setRomanizedLines({})
+    setProviderRomanizedLines({})
+    setReadableLines({})
+    setEditedLines({})
+    setCachedLines({})
+    setRomanizationError(undefined)
+    void restoreReadingOverrides(document, nextProviderId)
+  }
+
+  const openSearchFocus = () => {
+    openTool(sourceTools.current)
+    requestAnimationFrame(() => {
+      sourceTools.current?.querySelector<HTMLInputElement>('input[aria-label="LRCLIB track title"]')?.focus()
+    })
+  }
+
   return (
-    <main className="workspace-shell">
+    <main className="app-shell">
       <a className="skip-link" href="#active-lyrics">Skip to lyrics</a>
-      <header className="app-header">
-        <a className="brand" href="#workspace"><TimedGlyph /><span>ChorusGlyph</span></a>
-        <nav aria-label="Page sections">
-          <button type="button" onClick={() => openTool(sourceTools.current)}>Load lyrics</button>
-          <button type="button" onClick={() => openTool(connectionTools.current)}>Tools</button>
-          <button type="button" onClick={() => openTool(comparisonTools.current)}>Compare readings</button>
+
+      {/* 3-Zone Top Bar */}
+      <header className="app-topbar">
+        <a className="brand-link" href="#workspace">
+          <TimedGlyph />
+          <span>ChorusGlyph</span>
+        </a>
+
+        <nav className="topbar-nav" aria-label="Page sections">
+          <button
+            type="button"
+            className="topbar-nav-btn"
+            data-active={sourceOpen}
+            onClick={() => openTool(sourceTools.current)}
+          >
+            Load lyrics
+          </button>
+          <button
+            type="button"
+            className="topbar-nav-btn"
+            data-active={connectionOpen}
+            onClick={() => openTool(connectionTools.current)}
+          >
+            Tools
+          </button>
+          <button
+            type="button"
+            className="topbar-nav-btn"
+            data-active={comparisonOpen}
+            onClick={() => openTool(comparisonTools.current)}
+          >
+            Compare readings
+          </button>
         </nav>
+
+        <button type="button" className="topbar-cta" onClick={openSearchFocus}>
+          <Icon name="search" />
+          <span>Find songs</span>
+        </button>
       </header>
+
       <div id="workspace"><h1 className="sr-only">Lyric workspace</h1></div>
-      {sourceAttention && !sourceOpen && <div className="workspace-notice" role="status">
-        <p>{sourceAttention}</p><button type="button" onClick={() => openTool(sourceTools.current)}>Review lyric source</button>
-      </div>}
-      <div className="workspace-sections">
+
+      {sourceAttention && !sourceOpen && (
+        <div className="workspace-notice" role="status">
+          <p className="m-0">{sourceAttention}</p>
+          <button type="button" className="btn-ghost" onClick={() => openTool(sourceTools.current)}>
+            Review lyrics
+          </button>
+        </div>
+      )}
+
+      <div className="workspace-grid">
+        {/* Primary Lyrics Stage */}
         <div className="workspace-primary">
           <SyncedLyrics
             onOpenSources={() => openTool(sourceTools.current)}
@@ -346,55 +426,106 @@ export function App() {
             onTimingOffsetChange={updateTimingOffset}
           />
         </div>
+
+        {/* Sleek Side Panel */}
         <aside className="workspace-tools" aria-label="Secondary tools">
-          <details ref={sourceTools} onToggle={event => setSourceOpen(event.currentTarget.open)} onClickCapture={() => announceWorkspaceNavigation()} className="tool-disclosure" id="lyric-source-tools">
-            <summary>Lyric sources</summary>
-            <LyricsSourcePanel
-              onAttentionChange={setSourceAttention}
-              activeDocument={lyricsDocument}
-              searchPrefill={suggestionState.preparedSearch}
-              candidateSearchActive={Boolean(suggestionState.preparedSearch)}
-              onCandidateSearchCancel={() => dispatchSuggestion({ type: 'cancel-import-search' })}
-              onLoaded={(document, reveal = true) => {
-                revealLoadedLyrics.current = reveal
-                playbackClock.documentChanged(document)
-                setLyricsDocument(document)
-                setRomanizedLines({})
-                setProviderRomanizedLines({})
-                setReadableLines({})
-                setEditedLines({})
-                setCachedLines({})
-                setRomanizationError(undefined)
-                void restoreReadingOverrides(document, romanizationProviderId)
-              }}
-            />
+          <details
+            ref={sourceTools}
+            onToggle={event => setSourceOpen(event.currentTarget.open)}
+            onClickCapture={() => announceWorkspaceNavigation()}
+            className="tool-disclosure"
+            id="lyric-source-tools"
+          >
+            <summary>
+              <span className="tool-summary-left">
+                <Icon name="search" />
+                <span>Lyric sources</span>
+              </span>
+              <span className="tool-chevron" aria-hidden="true"><Icon name="chevron" /></span>
+            </summary>
+            <div className="tool-body">
+              <LyricsSourcePanel
+                onAttentionChange={setSourceAttention}
+                activeDocument={lyricsDocument}
+                searchPrefill={suggestionState.preparedSearch}
+                candidateSearchActive={Boolean(suggestionState.preparedSearch)}
+                onCandidateSearchCancel={() => dispatchSuggestion({ type: 'cancel-import-search' })}
+                onLoaded={handleLoadedDocument}
+              />
+            </div>
           </details>
-          <details ref={connectionTools} onClickCapture={() => announceWorkspaceNavigation()} className="tool-disclosure" id="connection-tools">
-            <summary>Song connection <span className="tool-status">{connectionLabel}</span></summary>
-            <WindowsCompanionPanel
-              source={windowsCompanionSource}
-              onExistingSourceSelect={chooseExistingSource}
-              browserExtension={{ selected: extensionSelected, onSelect: chooseExtension, panel: <BrowserExtensionPanel source={extensionSource} status={extensionStatus} /> }}
-              onStatusChange={handleCompanionStatus}
-              onUseDemoNowPlayingData={import.meta.env.DEV ? getDemoNowPlayingStatus : undefined}
-            />
-            {(extensionSelected || suggestionState.candidates.length > 0 || suggestionState.status === 'dismissed' || suggestionState.status === 'error' || companionStatus.status !== 'disabled') && <LyricSuggestions
-              state={suggestionState}
-              companionStatus={companionStatus}
-              emptyMessage={extensionSelected ? 'Connect the optional extension and open a supported player to receive browser song suggestions. Active lyrics remain unchanged.' : undefined}
-              onSelect={(candidateId) => dispatchSuggestion({ type: 'select', candidateId })}
-              onEdit={(candidateId, fields) => dispatchSuggestion({ type: 'edit', candidateId, fields })}
-              onDismiss={() => dispatchSuggestion({ type: 'dismiss' })}
-              onImportSearch={(candidateId) => { openTool(sourceTools.current); dispatchSuggestion({ type: 'request-import-search', candidateId }) }}
-            />}
+
+          <details
+            ref={connectionTools}
+            onToggle={event => setConnectionOpen(event.currentTarget.open)}
+            onClickCapture={() => announceWorkspaceNavigation()}
+            className="tool-disclosure"
+            id="connection-tools"
+          >
+            <summary>
+              <span className="tool-summary-left">
+                <Icon name="companion" />
+                <span>Song connection</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="tool-summary-meta">{connectionLabel}</span>
+                <span className="tool-chevron" aria-hidden="true"><Icon name="chevron" /></span>
+              </span>
+            </summary>
+            <div className="tool-body space-y-4">
+              <WindowsCompanionPanel
+                source={windowsCompanionSource}
+                onExistingSourceSelect={chooseExistingSource}
+                browserExtension={{
+                  selected: extensionSelected,
+                  onSelect: chooseExtension,
+                  panel: <BrowserExtensionPanel source={extensionSource} status={extensionStatus} />,
+                }}
+                onStatusChange={handleCompanionStatus}
+                onUseDemoNowPlayingData={import.meta.env.DEV ? getDemoNowPlayingStatus : undefined}
+              />
+              {(extensionSelected || suggestionState.candidates.length > 0 || suggestionState.status === 'dismissed' || suggestionState.status === 'error' || companionStatus.status !== 'disabled') && (
+                <LyricSuggestions
+                  state={suggestionState}
+                  companionStatus={companionStatus}
+                  emptyMessage={extensionSelected ? 'Open a YouTube watch page to detect what is playing.' : undefined}
+                  onSelect={(candidateId) => dispatchSuggestion({ type: 'select', candidateId })}
+                  onEdit={(candidateId, fields) => dispatchSuggestion({ type: 'edit', candidateId, fields })}
+                  onDismiss={() => dispatchSuggestion({ type: 'dismiss' })}
+                  onImportSearch={(candidateId) => {
+                    openTool(sourceTools.current)
+                    dispatchSuggestion({ type: 'request-import-search', candidateId })
+                  }}
+                />
+              )}
+            </div>
           </details>
-          <details ref={comparisonTools} onClickCapture={() => announceWorkspaceNavigation()} className="tool-disclosure" id="comparison-tools">
-            <summary>Provider comparison</summary>
-            <ProviderComparison providers={romanizerRegistry.providers} cache={romanizationCache} />
+
+          <details
+            ref={comparisonTools}
+            onToggle={event => setComparisonOpen(event.currentTarget.open)}
+            onClickCapture={() => announceWorkspaceNavigation()}
+            className="tool-disclosure"
+            id="comparison-tools"
+          >
+            <summary>
+              <span className="tool-summary-left">
+                <Icon name="compare" />
+                <span>Provider comparison</span>
+              </span>
+              <span className="tool-chevron" aria-hidden="true"><Icon name="chevron" /></span>
+            </summary>
+            <div className="tool-body">
+              <ProviderComparison providers={romanizerRegistry.providers} cache={romanizationCache} />
+            </div>
           </details>
         </aside>
       </div>
-      <footer className="app-footer">Built as an independent portfolio project by Brian Sager.</footer>
+
+      <footer className="app-footer">
+        <span>Multilingual sing-along lyrics</span>
+        <span>Built by Brian Sager</span>
+      </footer>
     </main>
   )
 }

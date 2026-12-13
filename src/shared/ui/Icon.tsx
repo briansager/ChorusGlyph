@@ -27,6 +27,7 @@ const artwork = {
   upload: <><path d="M14 3H5v18h14V8ZM14 3v5h5m-7 10v-7m-3 3 3-3 3 3" /></>,
   search: <><circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" /></>,
   cancel: <path d="m6 6 12 12M6 18 18 6" />,
+  chevron: <path d="m6 9 6 6 6-6" />,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof artwork
